@@ -63,9 +63,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_DRAWER, false) == true) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_DRAWER, false)) {
             intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_DRAWER)
             viewModel.toggleDrawer(true)
+        }
+        if (intent.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_SEARCH, false)) {
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_SEARCH)
+            viewModel.openDrawerWithSearch()
+        }
+        if (intent.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS, false)) {
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_QUICK_SETTINGS)
+            viewModel.toggleQuickSettings(true)
+        }
+        val builtInRaw = intent.getStringExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_BUILTIN_ID)
+        if (!builtInRaw.isNullOrBlank()) {
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_BUILTIN_ID)
+            com.example.data.BuiltInAppId.entries.firstOrNull { it.id == builtInRaw }?.let { appId ->
+                viewModel.openBuiltInWindow(appId)
+            }
         }
     }
 
