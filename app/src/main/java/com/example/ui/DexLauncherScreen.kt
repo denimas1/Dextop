@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PushPin
@@ -203,48 +205,50 @@ fun DexLauncherScreen(
                     val containerWidthPx = with(density) { maxWidth.toPx() }
                     val containerHeightPx = with(density) { maxHeight.toPx() }
 
-                    // 1. Adaptive Desktop Shortcuts (2 vertical columns on Landscape edge, 3 neat rows on Portrait top!)
-                    LazyVerticalGrid(
-                        columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Fixed(2),
-                        contentPadding = PaddingValues(
-                            start = if (isPortrait) 12.dp else 8.dp,
-                            top = if (isPortrait) 14.dp else 10.dp,
-                            end = if (isPortrait) 12.dp else 8.dp,
-                            bottom = if (isPortrait && uiState.showDock) 80.dp else 12.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(if (isPortrait) 10.dp else 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 6.dp else 2.dp),
-                        modifier = if (isPortrait) {
-                            Modifier.fillMaxSize()
-                        } else {
-                            Modifier
-                                .width(142.dp)
-                                .fillMaxSize()
-                        },
-                    ) {
-                        items(desktopApps, key = { it.uniqueKey }) { app ->
-                            DexAppTile(
-                                app = app,
-                                showLabel = uiState.showDesktopLabels,
-                                iconSize = 36.dp,
-                                labelColor = Color.White,
-                                labelShadow = true,
-                                ramSaverMode = uiState.ramSaverMode,
-                                testTag = "desktop_app_${app.uniqueKey}",
-                                onClick = { viewModel.launchApp(app) },
-                                onLongClick = { contextMenuApp = app },
-                            )
+                    // 1. Optional User-Pinned Desktop Shortcuts (empty by default so home screen stays pure Samsung DeX!)
+                    if (desktopApps.isNotEmpty()) {
+                        LazyVerticalGrid(
+                            columns = if (isPortrait) GridCells.Fixed(3) else GridCells.Fixed(2),
+                            contentPadding = PaddingValues(
+                                start = if (isPortrait) 12.dp else 10.dp,
+                                top = if (isPortrait) 16.dp else 12.dp,
+                                end = if (isPortrait) 12.dp else 10.dp,
+                                bottom = if (isPortrait && uiState.showDock) 92.dp else 14.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(if (isPortrait) 10.dp else 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isPortrait) 6.dp else 4.dp),
+                            modifier = if (isPortrait) {
+                                Modifier.fillMaxSize()
+                            } else {
+                                Modifier
+                                    .width(146.dp)
+                                    .fillMaxSize()
+                            },
+                        ) {
+                            items(desktopApps, key = { it.uniqueKey }) { app ->
+                                DexAppTile(
+                                    app = app,
+                                    showLabel = uiState.showDesktopLabels,
+                                    iconSize = 38.dp,
+                                    labelColor = Color.White,
+                                    labelShadow = true,
+                                    ramSaverMode = uiState.ramSaverMode,
+                                    testTag = "desktop_app_${app.uniqueKey}",
+                                    onClick = { viewModel.launchApp(app) },
+                                    onLongClick = { contextMenuApp = app },
+                                )
+                            }
                         }
                     }
 
-                    // 2. Centered Bottom Desktop Dock Row (Reference 4!) — shown cleanly ONLY when desktop is clear!
+                    // 2. Centered Floating Desktop Icon Row (exact Samsung DeX Home Screen!)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = uiState.showDock && !hasVisibleWindow,
                         enter = fadeIn(),
                         exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = 18.dp),
                     ) {
                         DexDock(
                             apps = dockApps,
@@ -324,6 +328,9 @@ fun DexLauncherScreen(
                                             onSetDrawerStyle = viewModel::setDrawerStyle,
                                             onToggleShowDock = { viewModel.toggleShowDock(it) },
                                             onToggleShowLabels = { viewModel.toggleShowDesktopLabels(it) },
+                                            onClearDesktopShortcuts = viewModel::clearDesktopShortcuts,
+                                            onClearRecentApps = viewModel::clearRecentExternalApps,
+                                            onCloseAllApps = viewModel::closeAllWindows,
                                             onToggleFreeform = { viewModel.toggleFreeformEnabled(it) },
                                             onSetFreeformPreset = viewModel::setFreeformPreset,
                                             onToggleKeepAlive = { viewModel.toggleKeepAliveInBackground(it) },
@@ -417,9 +424,12 @@ fun DexLauncherScreen(
                     ) {
                         DexRecentsOverlay(
                             windows = uiState.windows,
+                            recentExternalApps = recentExternalApps,
                             ramSaverMode = uiState.ramSaverMode,
                             onSelectWindow = viewModel::bringWindowToFront,
                             onCloseWindow = viewModel::closeWindow,
+                            onSelectExternalApp = { viewModel.launchApp(it) },
+                            onRemoveExternalApp = viewModel::removeFromRecents,
                             onCloseAll = viewModel::closeAllWindows,
                             onDismiss = { viewModel.toggleRecents(false) },
                         )
@@ -624,6 +634,17 @@ fun DexLauncherScreen(
                                 contextMenuApp = null
                             },
                         )
+                        if (!app.isBuiltIn && app.uniqueKey in uiState.recentExternalKeys) {
+                            ContextMenuRow(
+                                icon = Icons.Rounded.Close,
+                                label = "Hapus dari Riwayat Taskbar",
+                                fg = menuFg,
+                                onClick = {
+                                    viewModel.removeFromRecents(app.uniqueKey)
+                                    contextMenuApp = null
+                                },
+                            )
+                        }
                         ContextMenuRow(
                             icon = if (app.isBuiltIn) Icons.Rounded.Apps else Icons.Rounded.Info,
                             label = if (app.isBuiltIn) "Pengaturan DeX" else "Info aplikasi",
@@ -633,6 +654,17 @@ fun DexLauncherScreen(
                                 contextMenuApp = null
                             },
                         )
+                        if (!app.isBuiltIn) {
+                            ContextMenuRow(
+                                icon = Icons.Rounded.DeleteOutline,
+                                label = "Hapus Aplikasi (Uninstall)",
+                                fg = Color(0xFFFF6B6B),
+                                onClick = {
+                                    viewModel.uninstallApp(app)
+                                    contextMenuApp = null
+                                },
+                            )
+                        }
                     }
                 }
             }

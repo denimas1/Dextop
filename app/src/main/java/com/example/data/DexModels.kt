@@ -194,6 +194,8 @@ object DesktopWebAppCatalog {
         "org.wikipedia" to WebAppEntry("Wikipedia", "https://id.wikipedia.org"),
     )
 
+    fun findByPackage(packageName: String): WebAppEntry? = packageMap[packageName]
+
     fun findForApp(app: InstalledApp): WebAppEntry? {
         packageMap[app.packageName]?.let { return it }
         val lower = app.label.lowercase()

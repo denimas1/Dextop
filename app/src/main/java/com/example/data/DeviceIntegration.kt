@@ -288,6 +288,20 @@ object DeviceIntegration {
         }
     }
 
+    fun uninstallApp(context: Context, packageName: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            openAppInfo(context, packageName)
+            false
+        }
+    }
+
     fun openSystemSettings(context: Context, action: String) {
         try {
             val intent = Intent(action).apply {

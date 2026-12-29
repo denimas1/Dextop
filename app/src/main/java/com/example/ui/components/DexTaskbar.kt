@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,12 +94,14 @@ fun DexTaskbar(
     val topHairline = if (darkMode) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
     val fgColor = if (darkMode) Color(0xFFF3F6FC) else Color(0xFF151922)
     val subtleColor = fgColor.copy(alpha = 0.84f)
-    val builtInLookup = DeviceIntegration.getBuiltInAppEntries().associateBy { it.builtInId }
-    val windowById = windows.associateBy { it.appId }
+    val builtInLookup = remember { DeviceIntegration.getBuiltInAppEntries().associateBy { it.builtInId } }
+    val windowById = remember(windows) { windows.associateBy { it.appId } }
 
     // Combine pinned dock icons + any open non-pinned windows right inside the taskbar (true DeX style!)
-    val pinnedBuiltInIds = pinnedDockApps.mapNotNull { it.builtInId }.toSet()
-    val extraOpenWindows = windows.filter { it.appId !in pinnedBuiltInIds }.sortedBy { it.appId.ordinal }
+    val pinnedBuiltInIds = remember(pinnedDockApps) { pinnedDockApps.mapNotNull { it.builtInId }.toSet() }
+    val extraOpenWindows = remember(windows, pinnedBuiltInIds) {
+        windows.filter { it.appId !in pinnedBuiltInIds }.sortedBy { it.appId.ordinal }
+    }
 
     Column(
         modifier = modifier

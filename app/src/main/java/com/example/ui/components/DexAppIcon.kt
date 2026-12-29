@@ -75,8 +75,8 @@ fun DexAppBadge(
     ramSaverMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(size * 0.27f)
-    val shadowMod = if (ramSaverMode) modifier else modifier.shadow(3.dp, shape, clip = false)
+    val shape = RoundedCornerShape(size * 0.31f)
+    val shadowMod = if (ramSaverMode) modifier else modifier.shadow(4.dp, shape, clip = false)
 
     if (app.isBuiltIn && app.builtInId != null) {
         val gradient = builtInAppGradient(app.builtInId)
@@ -91,7 +91,7 @@ fun DexAppBadge(
                 imageVector = builtInAppIcon(app.builtInId),
                 contentDescription = app.label,
                 tint = Color.White,
-                modifier = Modifier.size(size * 0.56f),
+                modifier = Modifier.size(size * 0.54f),
             )
         }
     } else if (app.icon != null) {

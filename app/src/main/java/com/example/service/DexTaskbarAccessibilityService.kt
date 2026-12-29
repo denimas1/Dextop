@@ -17,6 +17,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -27,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.MainActivity
 import com.example.data.BuiltInAppId
+import com.example.data.DesktopWebAppCatalog
 import com.example.data.DeviceIntegration
 import com.example.data.DexPreferences
 import com.example.data.FreeformWindowPreset
@@ -43,8 +45,10 @@ import java.util.Locale
 class DexTaskbarAccessibilityService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
+    private var powerManager: PowerManager? = null
     private var rootBarView: LinearLayout? = null
     private var collapsedPillView: LinearLayout? = null
+    private var freeformPopupView: LinearLayout? = null
     private var clockView: TextView? = null
     private var dateView: TextView? = null
     private var batteryTextView: TextView? = null
@@ -57,18 +61,43 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     private var lastDarkMode: Boolean? = null
     private var lastTintArgb: Int? = null
     private var lastPinnedKeySignature: String = ""
+    private var retryAttempts = 0
+    private var lastTrayUpdateMs = 0L
 
     private val recentExternalPackages = mutableListOf<String>()
     private var currentForegroundPkg: String? = null
-    private val appIconCache = LinkedHashMap<String, Bitmap>(12, 0.75f, true)
+    private val appIconCache = LinkedHashMap<String, Bitmap>(10, 0.75f, true)
 
     private val handler = Handler(Looper.getMainLooper())
     private val idLocale = Locale.forLanguageTag("id-ID")
+    private val timeFormat = SimpleDateFormat("HH:mm", idLocale)
+    private val dateFormat = SimpleDateFormat("EEE, d/M", idLocale)
 
-    private val tickRunnable = object : Runnable {
+    private val retryRunnable = Runnable {
+        if (!isLiteDexInForeground) {
+            syncOverlayState(forceRebuild = true)
+        }
+    }
+
+    private val watchdogRunnable = object : Runnable {
         override fun run() {
-            updateSystemTray()
-            handler.postDelayed(this, 20_000L)
+            val interactive = try {
+                powerManager?.isInteractive != false
+            } catch (_: Exception) {
+                true
+            }
+            if (interactive && !isLiteDexInForeground) {
+                val prefs = DexPreferences(this@DexTaskbarAccessibilityService)
+                if (prefs.loadPersistentTaskbarEnabled()) {
+                    val activeView: View? = if (isCollapsed) collapsedPillView else rootBarView
+                    if (!isViewHealthy(activeView)) {
+                        syncOverlayState(forceRebuild = true)
+                    } else if (System.currentTimeMillis() - lastTrayUpdateMs >= 15_000L) {
+                        updateSystemTray()
+                    }
+                }
+            }
+            handler.postDelayed(this, 3_000L)
         }
     }
 
@@ -76,37 +105,51 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isCollapsed = false
+        retryAttempts = 0
         syncOverlayState(forceRebuild = true)
-        handler.post(tickRunnable)
+        handler.removeCallbacks(watchdogRunnable)
+        handler.post(watchdogRunnable)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         handler.post {
             val compactNow = isCompactScreenWidth()
-            if (compactNow != lastIsCompact) {
+            if (compactNow != lastIsCompact || !isViewHealthy(rootBarView)) {
                 syncOverlayState(forceRebuild = true)
             }
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val type = event?.eventType ?: return
 
-        val wasLiteDex = isLiteDexInForeground
-        val isNowLiteDex = (pkg == packageName)
-
-        if (isNowLiteDex) {
-            isLiteDexInForeground = true
-            handler.post { syncOverlayState() }
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Re-attach quickly if an external app switch detached the overlay window
+            if (!isLiteDexInForeground) {
+                handler.post {
+                    val activeView: View? = if (isCollapsed) collapsedPillView else rootBarView
+                    if (!isViewHealthy(activeView)) {
+                        syncOverlayState(forceRebuild = true)
+                    }
+                }
+            }
             return
         }
 
-        // Ignore transient system overlays/keyboards so taskbar icon tracking stays clean
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+
+        // Only MainActivity.onResume() hides the taskbar so stray closing/toast events
+        // with our packageName never wrongly hide the taskbar while inside another app.
+        if (pkg == packageName) return
+
+        // Ignore transient system bars/keyboards/dialogs for icon history,
+        // yet still ensure the overlay stays visible after entering another app.
         if (isIgnoredSystemPackage(pkg)) {
-            if (wasLiteDex) {
-                isLiteDexInForeground = false
+            if (!isLiteDexInForeground && !isViewHealthy(if (isCollapsed) collapsedPillView else rootBarView)) {
                 handler.post { syncOverlayState() }
             }
             return
@@ -123,29 +166,51 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             }
         }
         handler.post {
-            if (rootBarView == null) {
-                syncOverlayState()
+            val activeView: View? = if (isCollapsed) collapsedPillView else rootBarView
+            if (!isViewHealthy(activeView)) {
+                syncOverlayState(forceRebuild = true)
             } else if (pkgChanged) {
                 rebuildAppIconsStrip()
                 updateSystemTray()
             }
+            // Schedule gentle follow-up check after ColorOS app transition animation finishes
+            handler.removeCallbacks(retryRunnable)
+            handler.postDelayed(retryRunnable, 450L)
         }
     }
 
     override fun onInterrupt() = Unit
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_MODERATE) {
+            appIconCache.clear()
+        }
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         cleanupOverlay()
-        handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(watchdogRunnable)
+        handler.removeCallbacks(retryRunnable)
         instance = null
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         cleanupOverlay()
-        handler.removeCallbacks(tickRunnable)
+        handler.removeCallbacks(watchdogRunnable)
+        handler.removeCallbacks(retryRunnable)
         instance = null
         super.onDestroy()
+    }
+
+    private fun isViewHealthy(view: View?): Boolean {
+        if (view == null) return false
+        return try {
+            view.windowToken != null && view.isAttachedToWindow && view.visibility == View.VISIBLE
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isIgnoredSystemPackage(pkg: String): Boolean {
@@ -208,8 +273,9 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         if (isCollapsed) {
             removeViewSafely(rootBarView)
             rootBarView = null
-            if (collapsedPillView == null || forceRebuild || lastDarkMode != dark) {
+            if (!isViewHealthy(collapsedPillView) || forceRebuild || lastDarkMode != dark) {
                 removeViewSafely(collapsedPillView)
+                collapsedPillView = null
                 val pill = buildCollapsedPill(tint, dark)
                 val params = createOverlayParams(
                     width = WindowManager.LayoutParams.WRAP_CONTENT,
@@ -222,7 +288,10 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
                 try {
                     wm.addView(pill, params)
                     collapsedPillView = pill
+                    retryAttempts = 0
                 } catch (_: Exception) {
+                    collapsedPillView = null
+                    scheduleRetryIfNeeded()
                 }
             } else {
                 styleCollapsedPill(collapsedPillView!!, tint, dark)
@@ -235,7 +304,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         removeViewSafely(collapsedPillView)
         collapsedPillView = null
 
-        val needsRebuild = rootBarView == null ||
+        val needsRebuild = !isViewHealthy(rootBarView) ||
             forceRebuild ||
             lastDarkMode != dark ||
             lastIsCompact != compact ||
@@ -243,16 +312,21 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
 
         if (needsRebuild) {
             removeViewSafely(rootBarView)
+            rootBarView = null
             val bar = buildTaskbarView(tint, dark, compact)
             val params = createOverlayParams(
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = dp(40),
-                gravity = Gravity.BOTTOM,
+                gravity = Gravity.BOTTOM or Gravity.FILL_HORIZONTAL,
             )
             try {
                 wm.addView(bar, params)
                 rootBarView = bar
+                retryAttempts = 0
             } catch (_: Exception) {
+                rootBarView = null
+                scheduleRetryIfNeeded()
+                return
             }
             lastIsCompact = compact
             lastDarkMode = dark
@@ -264,6 +338,14 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
         rebuildAppIconsStrip()
         updateSystemTray()
+    }
+
+    private fun scheduleRetryIfNeeded() {
+        if (retryAttempts < 3) {
+            retryAttempts++
+            handler.removeCallbacks(retryRunnable)
+            handler.postDelayed(retryRunnable, 550L)
+        }
     }
 
     private fun createOverlayParams(width: Int, height: Int, gravity: Int): WindowManager.LayoutParams {
@@ -278,11 +360,12 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             height,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.gravity = gravity
+            this.x = 0
+            this.y = 0
         }
     }
 
@@ -403,13 +486,9 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
 
         if (!compact) {
-            // Desktop / Split-Screen shortcut icon
-            rightGroup.addView(makeIconButton(DexOverlayIcons.Glyph.SPLIT_DESKTOP, subtle, 15, 26) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
-                } else {
-                    openLiteDexAction(ACTION_HOME)
-                }
+            // Freeform & Desktop Window Mode popup (authentic DeX accessibility control)
+            rightGroup.addView(makeIconButton(DexOverlayIcons.Glyph.SPLIT_DESKTOP, fg, 15, 28) {
+                toggleFreeformPopup()
             })
 
             volumeIconView = ImageView(this).apply {
@@ -430,11 +509,9 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             }
             rightGroup.addView(signalView)
         } else {
-            // Keep compact Split/Desktop icon accessible even in portrait
-            rightGroup.addView(makeIconButton(DexOverlayIcons.Glyph.SPLIT_DESKTOP, subtle, 14, 24) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
-                }
+            // Keep Freeform & Desktop popup accessible even in narrow portrait
+            rightGroup.addView(makeIconButton(DexOverlayIcons.Glyph.SPLIT_DESKTOP, fg, 14, 26) {
+                toggleFreeformPopup()
             })
         }
 
@@ -655,7 +732,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         return try {
             val drawable = packageManager.getApplicationIcon(pkg)
             val bmp = DexOverlayIcons.roundedAppBitmap(drawable, dp(24).coerceAtLeast(36))
-            if (appIconCache.size >= 12) {
+            if (appIconCache.size >= 10) {
                 val eldest = appIconCache.entries.firstOrNull()?.key
                 if (eldest != null) appIconCache.remove(eldest)
             }
@@ -666,19 +743,218 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun launchExternalPackage(pkg: String) {
+    private fun toggleFreeformPopup() {
+        if (freeformPopupView != null) {
+            dismissFreeformPopup()
+            return
+        }
+        val wm = windowManager ?: return
+        val popup = buildFreeformPopupView()
+        val params = createOverlayParams(
+            width = dp(264),
+            height = WindowManager.LayoutParams.WRAP_CONTENT,
+            gravity = Gravity.BOTTOM or Gravity.END,
+        ).apply {
+            x = dp(10)
+            y = dp(46)
+        }
+        try {
+            wm.addView(popup, params)
+            freeformPopupView = popup
+        } catch (_: Exception) {
+            freeformPopupView = null
+        }
+    }
+
+    private fun dismissFreeformPopup() {
+        removeViewSafely(freeformPopupView)
+        freeformPopupView = null
+    }
+
+    private fun resolveAppLabel(pkg: String): String {
+        return try {
+            val ai = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(ai).toString()
+        } catch (_: Exception) {
+            pkg.substringAfterLast('.')
+        }
+    }
+
+    private fun buildFreeformPopupView(): LinearLayout {
+        val dark = isDarkMode()
+        val tint = DeviceIntegration.getTaskbarTintArgb(
+            preset = DexPreferences(this).loadWallpaper(),
+            customColorArgb = DexPreferences(this).loadCustomWallpaperColorArgb(),
+            darkMode = dark,
+            alpha = 238,
+        )
+        val fg = getForegroundArgb(dark)
+        val subtle = getSubtleArgb(dark)
+        val accent = Color.rgb(76, 163, 255)
+        val borderArgb = if (dark) Color.argb(56, 255, 255, 255) else Color.argb(38, 0, 0, 0)
+        val chipBg = if (dark) Color.argb(38, 255, 255, 255) else Color.argb(22, 0, 0, 0)
+        val activePkg = currentForegroundPkg ?: recentExternalPackages.firstOrNull()
+        val activeLabel = activePkg?.let { resolveAppLabel(it) } ?: "Aplikasi Aktif"
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(tint)
+                setStroke(1.coerceAtLeast(dp(0.8f)), borderArgb)
+            }
+
+            // Header with app icon, title & close button
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(8) }
+            }
+            if (activePkg != null) {
+                loadCachedAppBitmap(activePkg)?.let { bmp ->
+                    header.addView(ImageView(context).apply {
+                        setImageBitmap(bmp)
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                            marginEnd = dp(8)
+                        }
+                    })
+                }
+            }
+            val titleCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            titleCol.addView(TextView(context).apply {
+                text = "Freeform DeX • $activeLabel"
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+                maxLines = 1
+            })
+            titleCol.addView(TextView(context).apply {
+                text = "Kontrol jendela mengambang via Aksesibilitas"
+                textSize = 8.8f
+                setTextColor(subtle)
+            })
+            header.addView(titleCol)
+            header.addView(TextView(context).apply {
+                text = "✕"
+                textSize = 13f
+                setTextColor(subtle)
+                setPadding(dp(8), dp(2), dp(4), dp(2))
+                setOnClickListener { dismissFreeformPopup() }
+            })
+            addView(header)
+
+            // Freeform snap size buttons (Mini, Kiri, Kanan, Sedang)
+            if (activePkg != null) {
+                val snapRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { bottomMargin = dp(8) }
+                }
+                listOf(
+                    FreeformWindowPreset.FLOATING_SMALL to "Mini",
+                    FreeformWindowPreset.LEFT_HALF to "Kiri",
+                    FreeformWindowPreset.RIGHT_HALF to "Kanan",
+                    FreeformWindowPreset.FLOATING_MEDIUM to "Sedang",
+                ).forEachIndexed { idx, (preset, label) ->
+                    val btn = TextView(context).apply {
+                        text = label
+                        textSize = 10f
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        setTextColor(if (preset == FreeformWindowPreset.FLOATING_MEDIUM) Color.WHITE else fg)
+                        setPadding(0, dp(8), 0, dp(8))
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(10).toFloat()
+                            setColor(if (preset == FreeformWindowPreset.FLOATING_MEDIUM) accent else chipBg)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (idx > 0) marginStart = dp(4)
+                        }
+                        setOnClickListener {
+                            dismissFreeformPopup()
+                            launchExternalPackage(activePkg, preset)
+                        }
+                    }
+                    snapRow.addView(btn)
+                }
+                addView(snapRow)
+            }
+
+            // Split-Screen button
+            addView(makePopupActionRow("Layar Bagi (Split-Screen)", fg, chipBg) {
+                dismissFreeformPopup()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+                }
+            })
+
+            // PC-Mode Floating Web Window shortcut if foreground app has a web version
+            val webEntry = activePkg?.let { DesktopWebAppCatalog.findByPackage(it) }
+            if (webEntry != null) {
+                addView(makePopupActionRow("Buka ${webEntry.label} (Mode Web PC)", accent, Color.argb(42, 76, 163, 255)) {
+                    dismissFreeformPopup()
+                    openPcUrlInLiteDex(webEntry.desktopUrl, "${webEntry.label} — DeX PC")
+                })
+            }
+
+            // Hapus Semua Aplikasi (clears taskbar history, LiteDeX windows, & opens Recents)
+            addView(makePopupActionRow("Hapus Semua Aplikasi", Color.rgb(255, 112, 112), Color.argb(38, 255, 92, 92)) {
+                dismissFreeformPopup()
+                recentExternalPackages.clear()
+                currentForegroundPkg = null
+                rebuildAppIconsStrip()
+                sendCloseAllToLiteDex()
+                performGlobalAction(GLOBAL_ACTION_RECENTS)
+            })
+        }
+    }
+
+    private fun makePopupActionRow(label: String, textColor: Int, bgColor: Int, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            text = label
+            textSize = 10.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(textColor)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10).toFloat()
+                setColor(bgColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(5) }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun launchExternalPackage(pkg: String, overridePreset: FreeformWindowPreset? = null) {
         try {
             val prefs = DexPreferences(this)
             val launchIntent = packageManager.getLaunchIntentForPackage(pkg) ?: return
             val comp = launchIntent.component
-            if (comp != null && prefs.loadFreeformEnabled()) {
+            if (comp != null && (overridePreset != null || prefs.loadFreeformEnabled())) {
                 val app = InstalledApp(
                     packageName = pkg,
                     activityName = comp.className,
-                    label = pkg,
+                    label = resolveAppLabel(pkg),
                     icon = null,
                 )
-                val preset = prefs.loadFreeformPreset().takeIf { it != FreeformWindowPreset.FULLSCREEN }
+                val preset = overridePreset
+                    ?: prefs.loadFreeformPreset().takeIf { it != FreeformWindowPreset.FULLSCREEN }
                     ?: FreeformWindowPreset.FLOATING_MEDIUM
                 if (DeviceIntegration.launchInstalledApp(this, app, preset, 0)) {
                     return
@@ -690,7 +966,31 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun openPcUrlInLiteDex(url: String, title: String) {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_OPEN_PC_URL, url)
+                putExtra(EXTRA_OPEN_PC_TITLE, title)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun sendCloseAllToLiteDex() {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_CLOSE_ALL_WINDOWS, true)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun openLiteDexAction(action: String) {
+        dismissFreeformPopup()
         try {
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -706,6 +1006,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     }
 
     private fun openLiteDexBuiltIn(builtInId: String) {
+        dismissFreeformPopup()
         try {
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -717,9 +1018,10 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     }
 
     private fun updateSystemTray() {
+        lastTrayUpdateMs = System.currentTimeMillis()
         val now = Date()
-        clockView?.text = SimpleDateFormat("HH:mm", idLocale).format(now)
-        dateView?.text = SimpleDateFormat("EEE, d/M", idLocale).format(now)
+        clockView?.text = timeFormat.format(now)
+        dateView?.text = dateFormat.format(now)
 
         val batteryIntent = try {
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -786,8 +1088,10 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     }
 
     private fun cleanupOverlay() {
+        removeViewSafely(freeformPopupView)
         removeViewSafely(rootBarView)
         removeViewSafely(collapsedPillView)
+        freeformPopupView = null
         rootBarView = null
         collapsedPillView = null
         clockView = null
@@ -804,6 +1108,9 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         const val EXTRA_OPEN_SEARCH = "litedex_open_search"
         const val EXTRA_OPEN_QUICK_SETTINGS = "litedex_open_quick_settings"
         const val EXTRA_OPEN_BUILTIN_ID = "litedex_open_builtin_id"
+        const val EXTRA_CLOSE_ALL_WINDOWS = "litedex_close_all_windows"
+        const val EXTRA_OPEN_PC_URL = "litedex_open_pc_url"
+        const val EXTRA_OPEN_PC_TITLE = "litedex_open_pc_title"
 
         private const val ACTION_HOME = "home"
         private const val ACTION_DRAWER = "drawer"
@@ -819,11 +1126,37 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
 
         fun setLiteDexForeground(context: Context, inForeground: Boolean) {
             isLiteDexInForeground = inForeground
-            instance?.handler?.post { instance?.syncOverlayState() }
+            val svc = instance ?: return
+            svc.handler.post {
+                if (!inForeground) {
+                    svc.retryAttempts = 0
+                    svc.syncOverlayState(forceRebuild = true)
+                    svc.handler.removeCallbacks(svc.retryRunnable)
+                    svc.handler.postDelayed(svc.retryRunnable, 350L)
+                } else {
+                    svc.dismissFreeformPopup()
+                    svc.handler.removeCallbacks(svc.retryRunnable)
+                    svc.syncOverlayState(forceRebuild = false)
+                }
+            }
+        }
+
+        fun clearRecentExternalApps() {
+            val svc = instance ?: return
+            svc.handler.post {
+                svc.recentExternalPackages.clear()
+                svc.currentForegroundPkg = null
+                svc.rebuildAppIconsStrip()
+            }
         }
 
         fun refreshOverlayFromApp(context: Context) {
-            instance?.handler?.post { instance?.syncOverlayState(forceRebuild = true) }
+            val svc = instance ?: return
+            svc.handler.post {
+                svc.isCollapsed = false
+                svc.dismissFreeformPopup()
+                svc.syncOverlayState(forceRebuild = true)
+            }
         }
     }
 }

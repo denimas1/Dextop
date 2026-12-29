@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.BuiltInAppId
 import com.example.data.DesktopWindow
 import com.example.data.DeviceIntegration
+import com.example.data.InstalledApp
 import com.example.data.SystemStatus
 import com.example.ui.theme.DexBlue
 import com.example.ui.theme.DexEmerald
@@ -50,32 +52,38 @@ import com.example.ui.theme.JetBrainsMono
 @Composable
 fun DexRecentsOverlay(
     windows: List<DesktopWindow>,
+    recentExternalApps: List<InstalledApp> = emptyList(),
     ramSaverMode: Boolean,
     onSelectWindow: (BuiltInAppId) -> Unit,
     onCloseWindow: (BuiltInAppId) -> Unit,
+    onSelectExternalApp: (InstalledApp) -> Unit = {},
+    onRemoveExternalApp: (String) -> Unit = {},
     onCloseAll: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val lookup = DeviceIntegration.getBuiltInAppEntries().associateBy { it.builtInId }
+    val lookup = remember { DeviceIntegration.getBuiltInAppEntries().associateBy { it.builtInId } }
+    val sortedWindows = remember(windows) { windows.sortedByDescending { it.zIndex } }
+    val hasAnyItem = sortedWindows.isNotEmpty() || recentExternalApps.isNotEmpty()
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x9E0E1117))
+            .background(Color(0xA60D1118))
             .clickable(onClick = onDismiss)
             .testTag("recents_overlay"),
         contentAlignment = Alignment.Center,
     ) {
-        if (windows.isEmpty()) {
+        if (!hasAnyItem) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Tidak ada jendela yang sedang berjalan",
+                    text = "Tidak ada aplikasi atau jendela yang berjalan",
                     style = MaterialTheme.typography.titleSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Buka aplikasi dari ikon desktop atau laci aplikasi.",
-                    style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.7f)),
+                    style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.72f)),
                 )
             }
         } else {
@@ -87,7 +95,7 @@ fun DexRecentsOverlay(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.padding(horizontal = 24.dp),
                 ) {
-                    items(windows.sortedByDescending { it.zIndex }, key = { it.appId.id }) { win ->
+                    items(sortedWindows, key = { "win_${it.appId.id}" }) { win ->
                         val entry = lookup[win.appId]
                         val cardShape = RoundedCornerShape(14.dp)
                         Column(
@@ -97,7 +105,7 @@ fun DexRecentsOverlay(
                                 .let { if (ramSaverMode) it else it.shadow(16.dp, cardShape) }
                                 .clip(cardShape)
                                 .background(Color(0xFFF6F8FC))
-                                .border(1.dp, Color.White.copy(alpha = 0.35f), cardShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.38f), cardShape)
                                 .clickable { onSelectWindow(win.appId) },
                         ) {
                             // Mini Samsung DeX titlebar chrome inside Recents card
@@ -139,7 +147,6 @@ fun DexRecentsOverlay(
                                     )
                                 }
                             }
-                            // Preview body placeholder matching app identity
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -155,7 +162,7 @@ fun DexRecentsOverlay(
                                         DexAppBadge(entry, size = 34.dp, ramSaverMode = ramSaverMode)
                                     }
                                     Text(
-                                        text = if (win.isMinimized) "Diperkecil di taskbar" else "Jendela aktif",
+                                        text = if (win.isMinimized) "Diperkecil di taskbar" else "Jendela DeX aktif",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             color = Color(0xFF6B7280),
                                             fontSize = 9.sp,
@@ -165,24 +172,101 @@ fun DexRecentsOverlay(
                             }
                         }
                     }
+
+                    items(recentExternalApps, key = { "ext_${it.uniqueKey}" }) { app ->
+                        val cardShape = RoundedCornerShape(14.dp)
+                        Column(
+                            modifier = Modifier
+                                .width(196.dp)
+                                .height(126.dp)
+                                .let { if (ramSaverMode) it else it.shadow(16.dp, cardShape) }
+                                .clip(cardShape)
+                                .background(Color(0xFFF6F8FC))
+                                .border(1.dp, DexBlue.copy(alpha = 0.45f), cardShape)
+                                .clickable { onSelectExternalApp(app) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .background(Color(0xFFE7ECF3))
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                DexAppBadge(app, size = 14.dp, ramSaverMode = true)
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = Color(0xFF1A202C),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 9.5.sp,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onRemoveExternalApp(app.uniqueKey) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Hapus dari riwayat",
+                                        tint = Color(0xFF4A5568),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    DexAppBadge(app, size = 34.dp, ramSaverMode = ramSaverMode)
+                                    Text(
+                                        text = "Aplikasi terakhir",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = DexBlue,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // One UI pill Close All button
+                // Authentic Samsung DeX frosted pill "Hapus semua" button
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color(0xE02A303C))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                        .background(Color(0xE6343A46))
+                        .border(0.85.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                         .clickable(onClick = onCloseAll)
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .padding(horizontal = 22.dp, vertical = 10.dp)
                         .testTag("recents_close_all_btn"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
                     Text(
-                        text = "Tutup semua",
-                        style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                        text = "Hapus semua",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        ),
                     )
                 }
             }

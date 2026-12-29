@@ -83,6 +83,17 @@ class MainActivity : ComponentActivity() {
                 viewModel.openBuiltInWindow(appId)
             }
         }
+        if (intent.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_CLOSE_ALL_WINDOWS, false)) {
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_CLOSE_ALL_WINDOWS)
+            viewModel.closeAllWindows()
+        }
+        val pcUrl = intent.getStringExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_URL)
+        if (!pcUrl.isNullOrBlank()) {
+            val pcTitle = intent.getStringExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_TITLE) ?: "DeX Browser — Mode PC"
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_URL)
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_TITLE)
+            viewModel.openUrlInDexBrowser(pcUrl, pcTitle)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -92,15 +103,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var hasPausedOnce = false
+
     override fun onResume() {
         super.onResume()
         applyImmersiveDesktopBars()
         DexTaskbarAccessibilityService.setLiteDexForeground(this, true)
         viewModel.refreshSystemStatusNow()
+        if (hasPausedOnce) {
+            viewModel.refreshInstalledAppsIfChanged()
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        hasPausedOnce = true
         DexTaskbarAccessibilityService.setLiteDexForeground(this, false)
     }
 

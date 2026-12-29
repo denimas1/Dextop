@@ -67,37 +67,28 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshInstalledApps()
         startSystemStatusTicker()
-        openInitialDexWorkspace()
     }
 
-    private fun openInitialDexWorkspace() {
-        val monitorWindow = DesktopWindow(
-            appId = BuiltInAppId.MONITOR,
-            title = BuiltInAppId.MONITOR.title,
-            offsetXFraction = 0.56f,
-            offsetYFraction = 0.06f,
-            widthFraction = 0.41f,
-            heightFraction = 0.78f,
-            isMinimized = false,
-            isMaximized = false,
-            zIndex = nextZIndex++,
-        )
-        val notesWindow = DesktopWindow(
-            appId = BuiltInAppId.NOTES,
-            title = "LiteDeX Notes — Catatan Cepat",
-            offsetXFraction = 0.19f,
-            offsetYFraction = 0.11f,
-            widthFraction = 0.50f,
-            heightFraction = 0.80f,
-            isMinimized = false,
-            isMaximized = false,
-            zIndex = nextZIndex++,
-        )
-        _uiState.update {
-            it.copy(
-                windows = listOf(monitorWindow, notesWindow),
-                activeWindowId = BuiltInAppId.NOTES,
-            )
+    private var lastKnownAppSignature: Int = 0
+
+    fun refreshInstalledAppsIfChanged() {
+        viewModelScope.launch {
+            val currentSig = withContext(Dispatchers.IO) {
+                try {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                        addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                    }
+                    val pkgs = context.packageManager.queryIntentActivities(intent, 0)
+                        .map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+                        .sorted()
+                    pkgs.hashCode()
+                } catch (_: Exception) {
+                    lastKnownAppSignature
+                }
+            }
+            if (currentSig != lastKnownAppSignature) {
+                refreshInstalledApps()
+            }
         }
     }
 
@@ -106,12 +97,27 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoadingApps = true) }
             val builtIns = DeviceIntegration.getBuiltInAppEntries()
             val external = withContext(Dispatchers.IO) {
-                val iconPx = if (_uiState.value.ramSaverMode) 72 else 96
+                val iconPx = if (_uiState.value.ramSaverMode) 64 else 88
                 DeviceIntegration.loadInstalledApps(context, iconSizePx = iconPx)
             }
-            _uiState.update {
-                it.copy(
-                    installedApps = builtIns + external,
+            lastKnownAppSignature = external.map { it.uniqueKey }.sorted().hashCode()
+            val allApps = builtIns + external
+            val validKeys = allApps.map { it.uniqueKey }.toSet()
+            _uiState.update { state ->
+                val prunedDesktop = state.pinnedDesktopKeys.filter { it in validKeys }
+                val prunedDock = state.pinnedDockKeys.filter { it in validKeys }
+                val prunedRecents = state.recentExternalKeys.filter { it in validKeys }
+                if (prunedDesktop.size != state.pinnedDesktopKeys.size) {
+                    prefs.savePinnedDesktopKeys(prunedDesktop)
+                }
+                if (prunedDock.size != state.pinnedDockKeys.size) {
+                    prefs.savePinnedDockKeys(prunedDock)
+                }
+                state.copy(
+                    installedApps = allApps,
+                    pinnedDesktopKeys = prunedDesktop,
+                    pinnedDockKeys = prunedDock,
+                    recentExternalKeys = prunedRecents,
                     isLoadingApps = false,
                     isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
                 )
@@ -426,6 +432,46 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                 toastMessage = if (key in next) "Disematkan ke Dock" else "Dilepas dari Dock",
             )
         }
+        DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+    }
+
+    fun clearDesktopShortcuts() {
+        prefs.savePinnedDesktopKeys(emptyList())
+        _uiState.update {
+            it.copy(
+                pinnedDesktopKeys = emptyList(),
+                toastMessage = "Semua pintasan desktop dibersihkan",
+            )
+        }
+    }
+
+    fun clearRecentExternalApps() {
+        _uiState.update {
+            it.copy(
+                recentExternalKeys = emptyList(),
+                toastMessage = "Riwayat aplikasi di taskbar dibersihkan",
+            )
+        }
+    }
+
+    fun removeFromRecents(key: String) {
+        _uiState.update { state ->
+            state.copy(
+                recentExternalKeys = state.recentExternalKeys.filterNot { it == key },
+                toastMessage = "Dihapus dari riwayat taskbar",
+            )
+        }
+    }
+
+    fun uninstallApp(app: InstalledApp) {
+        if (app.isBuiltIn) {
+            toggleDesktopPin(app.uniqueKey)
+            return
+        }
+        val openedDialog = DeviceIntegration.uninstallApp(context, app.packageName)
+        if (!openedDialog) {
+            showToast("Buka Info Aplikasi untuk menghapus ${app.label}")
+        }
     }
 
     fun openAppInfo(app: InstalledApp) {
@@ -543,8 +589,15 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeAllWindows() {
         _uiState.update {
-            it.copy(windows = emptyList(), activeWindowId = null, isRecentsOpen = false)
+            it.copy(
+                windows = emptyList(),
+                recentExternalKeys = emptyList(),
+                activeWindowId = null,
+                isRecentsOpen = false,
+                toastMessage = "Semua aplikasi & jendela ditutup",
+            )
         }
+        DexTaskbarAccessibilityService.clearRecentExternalApps()
     }
 
     // ---- Notes Mini-App ----

@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
@@ -757,6 +759,9 @@ fun SettingsWindowContent(
     onSetDrawerStyle: (DrawerStyle) -> Unit,
     onToggleShowDock: (Boolean) -> Unit,
     onToggleShowLabels: (Boolean) -> Unit,
+    onClearDesktopShortcuts: () -> Unit,
+    onClearRecentApps: () -> Unit,
+    onCloseAllApps: () -> Unit,
     onToggleFreeform: (Boolean) -> Unit,
     onSetFreeformPreset: (FreeformWindowPreset) -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
@@ -772,7 +777,7 @@ fun SettingsWindowContent(
     val categories = listOf(
         Triple("Wallpaper", Icons.Rounded.Palette, Color(0xFF8B5CF6)),
         Triple("Desktop", Icons.Rounded.DesktopWindows, Color(0xFF2E86FF)),
-        Triple("Freeform", Icons.Rounded.PictureInPictureAlt, Color(0xFF43C47D)),
+        Triple("Aksesibilitas", Icons.Rounded.AccessibilityNew, Color(0xFF43C47D)),
         Triple("Layar & Mode", Icons.Rounded.ScreenRotation, Color(0xFF17A2B8)),
         Triple("Performa", Icons.Rounded.Speed, Color(0xFF00B8A9)),
         Triple("Launcher", Icons.Rounded.Home, Color(0xFFFF9F43)),
@@ -1011,32 +1016,106 @@ fun SettingsWindowContent(
                             }
                         }
                     }
+                    item {
+                        SettingsSectionTitle("Kelola Pintasan & Riwayat")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OneUiSettingsGroup {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onClearDesktopShortcuts)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_clear_desktop_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Bersihkan Ikon Desktop",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "${uiState.pinnedDesktopKeys.size} pintasan tersimpan di desktop",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = subtle, modifier = Modifier.size(16.dp))
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onClearRecentApps)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_clear_recents_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = DexBlue, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Hapus Riwayat Aplikasi Taskbar",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "${uiState.recentExternalKeys.size} aplikasi terakhir di taskbar",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = subtle, modifier = Modifier.size(16.dp))
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onCloseAllApps)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_close_all_apps_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(19.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Hapus Semua Aplikasi Terbuka",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "Tutup semua jendela DeX & bersihkan riwayat taskbar",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = subtle, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                 }
                 2 -> {
                     item {
-                        SettingsSectionTitle("Jendela Mengambang (Freeform) untuk Semua Aplikasi HP")
+                        SettingsSectionTitle("Taskbar & Freeform Windows via Aksesibilitas")
                         Spacer(modifier = Modifier.height(6.dp))
-                        val isReady = uiState.freeformSupport.isReady
-                        val statusColor = if (isReady) DexEmerald else Color(0xFFFFA53B)
+                        val a11yReady = uiState.accessibilityServiceEnabled
+                        val a11yColor = if (a11yReady) DexEmerald else Color(0xFFFFA53B)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(statusColor.copy(alpha = 0.14f))
-                                .border(0.7.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .background(a11yColor.copy(alpha = 0.14f))
+                                .border(0.7.dp, a11yColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = null, tint = statusColor, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = a11yColor, modifier = Modifier.size(20.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isReady) "Freeform Sistem Terdeteksi Aktif" else "Perlu Diaktifkan di Opsi Pengembang",
+                                    text = if (a11yReady) "Aksesibilitas Taskbar & Freeform Aktif" else "Belum Diaktifkan di Aksesibilitas",
                                     style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
                                 )
                                 Text(
-                                    text = "Layar: ${uiState.freeformSupport.screenWidthPx}×${uiState.freeformSupport.screenHeightPx} px • Android ${uiState.systemStatus.androidVersion}",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontFamily = JetBrainsMono, fontSize = 9.sp),
+                                    text = "Ketuk ikon Layar di kanan taskbar mengambang untuk popup Freeform (Mini/Kiri/Kanan/Sedang), Split-Screen, Mode Web PC & Hapus Semua",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.5.sp, lineHeight = 12.sp),
                                 )
                             }
                         }
@@ -1044,16 +1123,47 @@ fun SettingsWindowContent(
                     item {
                         OneUiSettingsGroup {
                             OneUiSwitchRow(
+                                title = "Taskbar di Semua Aplikasi",
+                                subtitle = "Tampilkan taskbar DeX & popup Freeform di atas aplikasi lain",
+                                checked = uiState.persistentTaskbarEnabled,
+                                testTag = "settings_persistent_taskbar_toggle",
+                                onCheckedChange = onTogglePersistentTaskbar,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            OneUiSwitchRow(
                                 title = "Aktifkan Freeform Otomatis",
-                                subtitle = "Buka semua aplikasi bawaan & terpasang sebagai jendela mengambang",
+                                subtitle = "Buka aplikasi dalam jendela mengambang saat didukung sistem",
                                 checked = uiState.freeformEnabled,
                                 testTag = "settings_freeform_toggle",
                                 onCheckedChange = onToggleFreeform,
                             )
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_open_accessibility_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = DexBlue, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Buka Pengaturan Aksesibilitas",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "Aktifkan \"LiteDeX Taskbar\" sekali saja",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                     item {
-                        SettingsSectionTitle("Ukuran & Posisi Awal Jendela")
+                        SettingsSectionTitle("Ukuran & Posisi Awal Freeform")
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(FreeformWindowPreset.entries) { preset ->
@@ -1080,18 +1190,20 @@ fun SettingsWindowContent(
                         }
                     }
                     item {
+                        val isReady = uiState.freeformSupport.isReady
+                        val statusColor = if (isReady) DexEmerald else Color(0xFFFFA53B)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(fg.copy(alpha = 0.045f))
-                                .border(0.5.dp, fg.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                .border(0.5.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = "Cara aktifkan di Oppo A3s (ColorOS 5.1):",
-                                style = MaterialTheme.typography.labelMedium.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                                text = if (isReady) "Freeform Sistem Terdeteksi Aktif" else "Dukungan Sistem Freeform (Oppo A3s / ColorOS 5.1)",
+                                style = MaterialTheme.typography.labelMedium.copy(color = statusColor, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                             )
                             Text(
                                 text = "1. Pengaturan → Tentang Ponsel → ketuk Nomor Versi 7×.\n" +
@@ -1115,68 +1227,6 @@ fun SettingsWindowContent(
                                     text = "Buka Opsi Pengembang",
                                     style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                                 )
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    item {
-                        SettingsSectionTitle("Taskbar di Atas Semua Aplikasi (Aksesibilitas)")
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val a11yReady = uiState.accessibilityServiceEnabled
-                        val a11yColor = if (a11yReady) DexEmerald else Color(0xFFFFA53B)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(a11yColor.copy(alpha = 0.14f))
-                                .border(0.7.dp, a11yColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = a11yColor, modifier = Modifier.size(20.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (a11yReady) "Aksesibilitas Taskbar Aktif" else "Belum Diaktifkan di Aksesibilitas",
-                                    style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
-                                )
-                                Text(
-                                    text = "Menjaga taskbar & tombol Desktop/Split-Screen tetap tampil di layar saat membuka aplikasi lain",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.5.sp, lineHeight = 12.sp),
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        OneUiSettingsGroup {
-                            OneUiSwitchRow(
-                                title = "Taskbar di Semua Aplikasi",
-                                subtitle = "Tampilkan bilah navigasi & tombol Mode Desktop/Split di atas aplikasi lain",
-                                checked = uiState.persistentTaskbarEnabled,
-                                testTag = "settings_persistent_taskbar_toggle",
-                                onCheckedChange = onTogglePersistentTaskbar,
-                            )
-                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = onOpenAccessibilitySettings)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                                    .testTag("settings_open_accessibility_btn"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = DexBlue, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Buka Pengaturan Aksesibilitas",
-                                        style = MaterialTheme.typography.titleSmall.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
-                                    )
-                                    Text(
-                                        text = "Aktifkan layanan \"LiteDeX Taskbar\" sekali saja",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
-                                    )
-                                }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
                             }
                         }

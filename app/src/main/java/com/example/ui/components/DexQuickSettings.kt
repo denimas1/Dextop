@@ -91,18 +91,18 @@ fun DexQuickSettingsPanel(
     val fg = if (darkMode) DexDarkText else DexLightText
     val subtle = fg.copy(alpha = 0.76f)
     val border = if (darkMode) Color.White.copy(alpha = 0.16f) else DexLightBorder
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
 
     Column(
         modifier = modifier
-            .width(292.dp)
-            .let { if (ramSaverMode) it else it.shadow(20.dp, shape) }
+            .width(288.dp)
+            .let { if (ramSaverMode) it else it.shadow(22.dp, shape) }
             .clip(shape)
             .background(panelBg)
-            .border(0.75.dp, border, shape)
-            .padding(11.dp)
+            .border(0.7.dp, border, shape)
+            .padding(12.dp)
             .testTag("quick_settings_panel"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         // Row 1: Wide Wi-Fi & Bluetooth pills (exact Reference 4 layout!)
         Row(

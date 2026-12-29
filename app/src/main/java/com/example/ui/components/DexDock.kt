@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.InstalledApp
 
+/**
+ * Pure floating Samsung DeX home screen icon row matching the clean One UI DeX
+ * desktop look (no heavy box backdrop behind the icons).
+ */
 @Composable
 fun DexDock(
     apps: List<InstalledApp>,
@@ -27,19 +31,20 @@ fun DexDock(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ramSaverMode) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items(apps, key = { it.uniqueKey }) { app ->
                 DexAppTile(
                     app = app,
                     showLabel = showLabels,
-                    iconSize = 46.dp,
+                    iconSize = if (ramSaverMode) 42.dp else 46.dp,
                     labelColor = Color.White,
+                    labelShadow = true,
                     ramSaverMode = ramSaverMode,
                     testTag = "dock_app_${app.uniqueKey}",
                     onClick = { onAppClick(app) },

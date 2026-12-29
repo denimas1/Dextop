@@ -119,8 +119,8 @@ class DexPreferences(context: Context) {
     }
 
     fun loadPinnedDesktopKeys(): List<String> {
-        val raw = prefs.getString(KEY_PINNED_DESKTOP, null) ?: return BuiltInAppId.entries.map { it.id }
-        return decodeStringList(raw).ifEmpty { BuiltInAppId.entries.map { it.id } }
+        val raw = prefs.getString(KEY_PINNED_DESKTOP, null) ?: return emptyList()
+        return decodeStringList(raw)
     }
 
     fun savePinnedDesktopKeys(keys: List<String>) {
@@ -137,7 +137,7 @@ class DexPreferences(context: Context) {
             BuiltInAppId.SETTINGS.id,
         )
         val raw = prefs.getString(KEY_PINNED_DOCK, null) ?: return defaults
-        return decodeStringList(raw).ifEmpty { defaults }
+        return decodeStringList(raw)
     }
 
     fun savePinnedDockKeys(keys: List<String>) {
@@ -238,7 +238,7 @@ class DexPreferences(context: Context) {
         private const val KEY_FREEFORM_ENABLED = "freeform_enabled"
         private const val KEY_FREEFORM_PRESET = "freeform_preset"
         private const val KEY_BROWSER_DESKTOP_MODE = "browser_desktop_mode"
-        private const val KEY_PINNED_DESKTOP = "pinned_desktop"
+        private const val KEY_PINNED_DESKTOP = "pinned_desktop_v2"
         private const val KEY_PINNED_DOCK = "pinned_dock"
         private const val KEY_NOTES = "dex_notes"
     }
