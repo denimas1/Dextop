@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -37,12 +38,17 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +87,8 @@ fun DexQuickSettingsPanel(
     panelBgColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    var panelPage by remember { mutableIntStateOf(0) } // 0=Main, 1=Wi-Fi, 2=Bluetooth, 3=Data
     val panelBg = panelBgColor ?: when {
         darkMode && ramSaverMode -> Color(0xF542444C)
         darkMode -> Color(0xE055565F)
@@ -104,7 +112,110 @@ fun DexQuickSettingsPanel(
             .testTag("quick_settings_panel"),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        // Row 1: Wide Wi-Fi & Bluetooth pills (exact Reference 4 layout!)
+        if (panelPage == 1) {
+            val wifiOn = com.example.data.DeviceIntegration.isWifiEnabled(context)
+            val netLabel = com.example.data.DeviceIntegration.getWifiNetworkLabel(context)
+            QuickSubHeader("Wi-Fi", netLabel, fg, subtle, cardBg) { panelPage = 0 }
+            QuickSubToggleCard(
+                icon = if (wifiOn) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                title = "Wi-Fi",
+                subtitle = if (wifiOn) "Aktif • $netLabel" else "Ketuk untuk menyalakan Wi-Fi",
+                enabled = wifiOn,
+                fg = fg,
+                subtle = subtle,
+                cardBg = cardBg,
+                onClick = onWifiClick,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DexBlue.copy(alpha = 0.18f))
+                    .clickable(onClick = { com.example.data.DeviceIntegration.openWifiPanelOrSettings(context) })
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    "Pilih Jaringan Wi-Fi Lain",
+                    style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                )
+            }
+            return@Column
+        }
+        if (panelPage == 2) {
+            val btOn = systemStatus.isBluetoothEnabled
+            val paired = remember(btOn) { com.example.data.DeviceIntegration.getPairedBluetoothDeviceNames(context) }
+            QuickSubHeader("Bluetooth", if (btOn) "Aktif" else "Nonaktif", fg, subtle, cardBg) { panelPage = 0 }
+            QuickSubToggleCard(
+                icon = if (btOn) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
+                title = "Bluetooth",
+                subtitle = if (btOn) "Siap terhubung" else "Ketuk untuk menyalakan Bluetooth",
+                enabled = btOn,
+                fg = fg,
+                subtle = subtle,
+                cardBg = cardBg,
+                onClick = onBluetoothClick,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(cardBg)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text("Perangkat Tersimpan", style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontWeight = FontWeight.Bold, fontSize = 9.5.sp))
+                if (paired.isEmpty()) {
+                    Text(if (btOn) "Belum ada perangkat tersimpan" else "Nyalakan Bluetooth untuk melihat perangkat", style = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = 9.5.sp))
+                } else {
+                    paired.forEach { name ->
+                        Text("• $name", style = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = 10.sp))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DexBlue.copy(alpha = 0.18f))
+                    .clickable(onClick = { com.example.data.DeviceIntegration.openSystemSettings(context, android.provider.Settings.ACTION_BLUETOOTH_SETTINGS) })
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    "Pasangkan Perangkat Baru",
+                    style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                )
+            }
+            return@Column
+        }
+        if (panelPage == 3) {
+            QuickSubHeader("Data Seluler", if (systemStatus.isMobileDataAvailable) "Aktif" else "Tidak aktif", fg, subtle, cardBg) { panelPage = 0 }
+            QuickSubToggleCard(
+                icon = Icons.Rounded.SwapVert,
+                title = "Data Seluler",
+                subtitle = if (systemStatus.isMobileDataAvailable) "Koneksi data seluler aktif" else "Offline / memakai Wi-Fi",
+                enabled = systemStatus.isMobileDataAvailable,
+                fg = fg,
+                subtle = subtle,
+                cardBg = cardBg,
+                onClick = onMobileDataClick,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DexBlue.copy(alpha = 0.18f))
+                    .clickable(onClick = { com.example.data.DeviceIntegration.openInternetPanelOrSettings(context) })
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    "Atur Kartu SIM & Data",
+                    style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                )
+            }
+            return@Column
+        }
+
+        // Row 1: Wide Wi-Fi & Bluetooth pills (open in-place sub-panels!)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,7 +227,7 @@ fun DexQuickSettingsPanel(
                 fg = fg,
                 cardBg = cardBg,
                 testTag = "qs_wifi",
-                onClick = onWifiClick,
+                onClick = { panelPage = 1 },
                 modifier = Modifier.weight(1f),
             )
             QuickWidePill(
@@ -126,7 +237,7 @@ fun DexQuickSettingsPanel(
                 fg = fg,
                 cardBg = cardBg,
                 testTag = "qs_bluetooth",
-                onClick = onBluetoothClick,
+                onClick = { panelPage = 2 },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -158,7 +269,7 @@ fun DexQuickSettingsPanel(
                     fg = fg,
                     subtle = subtle,
                     testTag = "qs_data",
-                    onClick = onMobileDataClick,
+                    onClick = { panelPage = 3 },
                     modifier = Modifier.weight(1f),
                 )
                 QuickCircleTile(
@@ -388,5 +499,86 @@ private fun QuickCircleTile(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun QuickSubHeader(
+    title: String,
+    subtitle: String,
+    fg: Color,
+    subtle: Color,
+    cardBg: Color,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(cardBg)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Kembali",
+                tint = fg,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.Bold, fontSize = 12.sp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun QuickSubToggleCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    fg: Color,
+    subtle: Color,
+    cardBg: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (enabled) DexBlue.copy(alpha = 0.24f) else cardBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(if (enabled) Color.White else fg.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = title, tint = if (enabled) Color(0xFF18202D) else fg, modifier = Modifier.size(16.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium.copy(color = fg, fontWeight = FontWeight.Bold, fontSize = 11.sp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp), maxLines = 2)
+        }
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (enabled) DexBlue else fg.copy(alpha = 0.22f))
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        ) {
+            Text(if (enabled) "ON" else "OFF", style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.sp))
+        }
     }
 }

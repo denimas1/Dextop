@@ -108,6 +108,13 @@ fun DexLauncherScreen(
             viewModel.applyCustomVideoWallpaper(uri)
         }
     }
+    val storageFolderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveStorageTreeUri(uri)
+        }
+    }
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { msg ->
@@ -336,6 +343,8 @@ fun DexLauncherScreen(
                                             onToggleKeepAlive = { viewModel.toggleKeepAliveInBackground(it) },
                                             onTogglePersistentTaskbar = { viewModel.togglePersistentTaskbar(it) },
                                             onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+                                            onOpenOverlayPermission = viewModel::openOverlayPermissionSettings,
+                                            onRequestStorageAccess = { storageFolderPickerLauncher.launch(null) },
                                             onOpenDeveloperOptions = viewModel::openDeveloperOptions,
                                             onSetDefaultLauncher = viewModel::openDefaultLauncherSettings,
                                         )
@@ -400,8 +409,8 @@ fun DexLauncherScreen(
                             orientationMode = uiState.orientationMode,
                             systemStatus = uiState.systemStatus,
                             panelBgColor = panelBgColor,
-                            onWifiClick = { viewModel.openWifiSettings() },
-                            onBluetoothClick = { viewModel.openBluetoothSettings() },
+                            onWifiClick = { viewModel.toggleWifiInPlace() },
+                            onBluetoothClick = { viewModel.toggleBluetoothInPlace() },
                             onToggleMute = { viewModel.toggleMute() },
                             onVolumeChange = { viewModel.setVolumePercent(it) },
                             onMobileDataClick = { viewModel.openMobileDataSettings() },
@@ -729,9 +738,9 @@ fun DexLauncherScreen(
 
                         Text(
                             text = if (webEntry != null) {
-                                "Android tidak mengizinkan launcher mengubah UI dalam aplikasi ${pendingApp.label}. Pilih buka di Jendela DeX (Mode PC) agar tetap mengambang dengan taskbar, atau aktifkan Freeform di Opsi Pengembang."
+                                "Android membatasi launcher mengubah tampilan aplikasi ${pendingApp.label}. Pilih buka di Jendela DeX (Mode PC) agar mengambang dengan taskbar, atau aktifkan kontrol Freeform lewat Aksesibilitas."
                             } else {
-                                "Android/ColorOS memblokir jendela mengambang sampai fitur Freeform diaktifkan di Opsi Pengembang. Launcher tidak dapat mengubah UI dalam aplikasi pihak ketiga."
+                                "Sistem HP ini membatasi mode jendela mengambang otomatis untuk aplikasi luar. Gunakan kontrol Freeform & Split-Screen lewat tombol Aksesibilitas di taskbar."
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = subtle,
@@ -794,16 +803,16 @@ fun DexLauncherScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFFFFA53B).copy(alpha = 0.16f))
                                     .clickable {
-                                        viewModel.dismissPendingLaunch()
-                                        viewModel.openDeveloperOptions()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    viewModel.dismissPendingLaunch()
+                                    viewModel.openAccessibilitySettings()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(Icons.Rounded.Apps, contentDescription = null, tint = Color(0xFFFFA53B), modifier = Modifier.size(15.dp))
                                 Text(
-                                    text = "Aktifkan Freeform (Opsi Pengembang)",
+                                    text = "Atur Freeform di Aksesibilitas",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         color = Color(0xFFFFA53B),
                                         fontWeight = FontWeight.SemiBold,

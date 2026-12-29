@@ -47,6 +47,9 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
             keepAliveInBackground = prefs.loadKeepAliveInBackground(),
             persistentTaskbarEnabled = prefs.loadPersistentTaskbarEnabled(),
             accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
+            freeformServiceEnabled = DeviceIntegration.isFreeformAccessibilityEnabled(context),
+            overlayPermissionGranted = DeviceIntegration.isOverlayPermissionGranted(context),
+            storageTreeLabel = prefs.loadStorageTreeLabel(),
             freeformEnabled = prefs.loadFreeformEnabled(),
             freeformPreset = prefs.loadFreeformPreset(),
             browserDesktopMode = prefs.loadBrowserDesktopMode(),
@@ -155,6 +158,9 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                     systemStatus = status,
                     freeformSupport = freeform,
                     accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
+                    freeformServiceEnabled = DeviceIntegration.isFreeformAccessibilityEnabled(context),
+                    overlayPermissionGranted = DeviceIntegration.isOverlayPermissionGranted(context),
+                    storageTreeLabel = prefs.loadStorageTreeLabel(),
                     isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
                 )
             }
@@ -358,7 +364,7 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         if (!launched) {
             showToast("Tidak dapat membuka ${app.label}")
         } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
-            showToast("Aktifkan Freeform di Opsi Pengembang agar ${app.label} mengambang")
+            showToast("Gunakan tombol Freeform di taskbar Aksesibilitas untuk mengatur ${app.label}")
         } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN) {
             showToast("Membuka ${app.label} (${effectivePreset.shortLabel})")
         }
@@ -844,6 +850,35 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         DeviceIntegration.openAccessibilitySettings(context)
     }
 
+    fun openOverlayPermissionSettings() {
+        DeviceIntegration.openOverlayPermissionSettings(context)
+    }
+
+    fun saveStorageTreeUri(uri: android.net.Uri) {
+        try {
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: Exception) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+            }
+        }
+        val label = uri.lastPathSegment?.substringAfter(':')?.ifBlank { "Penyimpanan Internal" }
+            ?: "Folder Penyimpanan"
+        prefs.saveStorageTree(uri.toString(), label)
+        _uiState.update {
+            it.copy(
+                storageTreeLabel = label,
+                toastMessage = "Akses folder diberikan: $label",
+            )
+        }
+    }
+
     fun toggleDarkMode(enabled: Boolean? = null) {
         val target = enabled ?: !_uiState.value.darkMode
         prefs.saveDarkMode(target)
@@ -906,13 +941,14 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                     if (info.isReady) {
                         "Mode Freeform aktif untuk semua aplikasi HP"
                     } else {
-                        "Mode Freeform aktif • Cek Pengaturan → Freeform"
+                        "Mode Freeform aktif • Nyalakan \"LiteDeX Freeform Windows\" di Aksesibilitas"
                     }
                 } else {
                     "Mode Freeform nonaktif (buka layar penuh)"
                 },
             )
         }
+        com.example.service.DexFreeformAccessibilityService.refreshFromApp()
     }
 
     fun setFreeformPreset(preset: FreeformWindowPreset) {
@@ -953,9 +989,35 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleWifiInPlace() {
+        val current = DeviceIntegration.isWifiEnabled(context)
+        val toggled = DeviceIntegration.setWifiEnabledInPlace(context, !current)
+        if (!toggled) {
+            DeviceIntegration.openWifiPanelOrSettings(context)
+        } else {
+            viewModelScope.launch {
+                delay(400L)
+                refreshSystemStatusNow()
+            }
+        }
+    }
+
+    fun toggleBluetoothInPlace() {
+        val current = _uiState.value.systemStatus.isBluetoothEnabled
+        val toggled = DeviceIntegration.setBluetoothEnabledInPlace(context, !current)
+        if (!toggled) {
+            DeviceIntegration.openSystemSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS)
+        } else {
+            viewModelScope.launch {
+                delay(500L)
+                refreshSystemStatusNow()
+            }
+        }
+    }
+
     fun openWifiSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_WIFI_SETTINGS)
     fun openBluetoothSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS)
-    fun openMobileDataSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_DATA_ROAMING_SETTINGS)
+    fun openMobileDataSettings() = DeviceIntegration.openInternetPanelOrSettings(context)
     fun openSoundSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_SOUND_SETTINGS)
     fun openSystemDisplaySettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
     fun openDefaultLauncherSettings() = DeviceIntegration.requestDefaultLauncher(context)

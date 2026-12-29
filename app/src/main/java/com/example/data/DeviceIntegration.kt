@@ -520,6 +520,150 @@ object DeviceIntegration {
         openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS)
     }
 
+    fun isFreeformAccessibilityEnabled(context: Context): Boolean {
+        return try {
+            val expected = "${context.packageName}/com.example.service.DexFreeformAccessibilityService"
+            val expectedShort = "${context.packageName}/.service.DexFreeformAccessibilityService"
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            enabledServices.split(':').any {
+                it.equals(expected, ignoreCase = true) || it.equals(expectedShort, ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isOverlayPermissionGranted(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Settings.canDrawOverlays(context)
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            true
+        }
+    }
+
+    fun openOverlayPermissionSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        openAppInfo(context, context.packageName)
+    }
+
+    fun isWifiEnabled(context: Context): Boolean {
+        return try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            wm?.isWifiEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Toggles Wi-Fi directly in-place on Android 9 (API 28) and below (e.g. Oppo A3s Android 8.1).
+     * Returns false on Android 10+ where OS restricts apps from toggling Wi-Fi directly.
+     */
+    @Suppress("DEPRECATION")
+    fun setWifiEnabledInPlace(context: Context, enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return false
+        return try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                ?: return false
+            wm.setWifiEnabled(enabled)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun getWifiNetworkLabel(context: Context): String {
+        return try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                ?: return "Wi-Fi"
+            val info = wm.connectionInfo
+            val raw = info?.ssid?.trim('"').orEmpty()
+            when {
+                !wm.isWifiEnabled -> "Wi-Fi nonaktif"
+                raw.isBlank() || raw.equals("<unknown ssid>", ignoreCase = true) -> "Wi-Fi aktif"
+                else -> raw
+            }
+        } catch (_: Exception) {
+            "Wi-Fi"
+        }
+    }
+
+    fun openWifiPanelOrSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val intent = Intent(Settings.Panel.ACTION_WIFI).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        openSystemSettings(context, Settings.ACTION_WIFI_SETTINGS)
+    }
+
+    fun openInternetPanelOrSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val intent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        openSystemSettings(context, Settings.ACTION_DATA_ROAMING_SETTINGS)
+    }
+
+    /**
+     * Toggles Bluetooth directly in-place on Android 11 (API 30) and below (e.g. Oppo A3s Android 8.1).
+     */
+    @Suppress("DEPRECATION")
+    fun setBluetoothEnabledInPlace(context: Context, enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return false
+        return try {
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = bm?.adapter ?: return false
+            if (enabled) adapter.enable() else adapter.disable()
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getPairedBluetoothDeviceNames(context: Context): List<String> {
+        return try {
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val devices = bm?.adapter?.bondedDevices ?: return emptyList()
+            devices.mapNotNull { it.name?.takeIf(String::isNotBlank) }.distinct().take(6)
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun computeWallpaperEdgeColorArgb(bitmap: Bitmap): Int {
         return try {
             val w = bitmap.width

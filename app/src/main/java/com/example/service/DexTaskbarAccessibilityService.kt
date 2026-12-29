@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -18,13 +19,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import com.example.MainActivity
 import com.example.data.BuiltInAppId
@@ -33,6 +38,7 @@ import com.example.data.DeviceIntegration
 import com.example.data.DexPreferences
 import com.example.data.FreeformWindowPreset
 import com.example.data.InstalledApp
+import com.example.data.OrientationMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,6 +55,8 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     private var rootBarView: LinearLayout? = null
     private var collapsedPillView: LinearLayout? = null
     private var freeformPopupView: LinearLayout? = null
+    private var quickSettingsPopupView: LinearLayout? = null
+    private var controlPanelPage: ControlPanelPage = ControlPanelPage.MAIN
     private var clockView: TextView? = null
     private var dateView: TextView? = null
     private var batteryTextView: TextView? = null
@@ -348,19 +356,28 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun createOverlayParams(width: Int, height: Int, gravity: Int): WindowManager.LayoutParams {
+    private fun createOverlayParams(
+        width: Int,
+        height: Int,
+        gravity: Int,
+        watchOutsideTouch: Boolean = false,
+    ): WindowManager.LayoutParams {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        if (watchOutsideTouch) {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
         return WindowManager.LayoutParams(
             width,
             height,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
             this.gravity = gravity
@@ -482,7 +499,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(if (compact) 2 else 6), dp(2), dp(if (compact) 2 else 4), dp(2))
-            setOnClickListener { openLiteDexAction(ACTION_QUICK_SETTINGS) }
+            setOnClickListener { toggleQuickSettingsPopup() }
         }
 
         if (!compact) {
@@ -589,6 +606,8 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
 
         // Subtle collapse button on far right
         rightGroup.addView(makeIconButton(DexOverlayIcons.Glyph.COLLAPSE_DOWN, subtle, 13, 22) {
+            dismissFreeformPopup()
+            dismissQuickSettingsPopup()
             isCollapsed = true
             syncOverlayState(forceRebuild = true)
         })
@@ -748,12 +767,23 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             dismissFreeformPopup()
             return
         }
+        dismissQuickSettingsPopup()
         val wm = windowManager ?: return
-        val popup = buildFreeformPopupView()
+        val popup = buildFreeformPopupView().apply {
+            setOnTouchListener { _, ev ->
+                if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                    dismissFreeformPopup()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
         val params = createOverlayParams(
-            width = dp(264),
+            width = dp(268),
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             gravity = Gravity.BOTTOM or Gravity.END,
+            watchOutsideTouch = true,
         ).apply {
             x = dp(10)
             y = dp(46)
@@ -769,6 +799,726 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     private fun dismissFreeformPopup() {
         removeViewSafely(freeformPopupView)
         freeformPopupView = null
+    }
+
+    private enum class ControlPanelPage { MAIN, WIFI, BLUETOOTH, DATA }
+
+    private fun toggleQuickSettingsPopup() {
+        if (quickSettingsPopupView != null) {
+            dismissQuickSettingsPopup()
+            return
+        }
+        controlPanelPage = ControlPanelPage.MAIN
+        showQuickSettingsPopup()
+    }
+
+    private fun showQuickSettingsPopup() {
+        dismissFreeformPopup()
+        removeViewSafely(quickSettingsPopupView)
+        quickSettingsPopupView = null
+        val wm = windowManager ?: return
+        val popupWidth = dp(288).coerceAtMost((resources.displayMetrics.widthPixels - dp(16)).coerceAtLeast(dp(240)))
+        val popup = buildQuickSettingsPopupView().apply {
+            setOnTouchListener { _, ev ->
+                if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                    dismissQuickSettingsPopup()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        val params = createOverlayParams(
+            width = popupWidth,
+            height = WindowManager.LayoutParams.WRAP_CONTENT,
+            gravity = Gravity.BOTTOM or Gravity.END,
+            watchOutsideTouch = true,
+        ).apply {
+            x = dp(8)
+            y = dp(46)
+        }
+        try {
+            wm.addView(popup, params)
+            quickSettingsPopupView = popup
+        } catch (_: Exception) {
+            quickSettingsPopupView = null
+        }
+    }
+
+    private fun dismissQuickSettingsPopup() {
+        controlPanelPage = ControlPanelPage.MAIN
+        removeViewSafely(quickSettingsPopupView)
+        quickSettingsPopupView = null
+    }
+
+    private fun buildSubPanelHeader(
+        title: String,
+        subtitle: String,
+        fg: Int,
+        subtle: Int,
+        chipBg: Int,
+    ): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10) }
+
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(chipBg)
+                }
+                addView(ImageView(context).apply {
+                    setImageDrawable(DexOverlayIcons.glyph(DexOverlayIcons.Glyph.BACK_CHEVRON, fg))
+                    layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
+                })
+                setOnClickListener {
+                    controlPanelPage = ControlPanelPage.MAIN
+                    showQuickSettingsPopup()
+                }
+            })
+
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(context).apply {
+                text = title
+                textSize = 12.2f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+            })
+            col.addView(TextView(context).apply {
+                text = subtitle
+                textSize = 9.0f
+                setTextColor(subtle)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            addView(col)
+
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                addView(ImageView(context).apply {
+                    setImageDrawable(DexOverlayIcons.glyph(DexOverlayIcons.Glyph.CLOSE, subtle))
+                    layoutParams = LinearLayout.LayoutParams(dp(12), dp(12))
+                })
+                setOnClickListener { dismissQuickSettingsPopup() }
+            })
+        }
+    }
+
+    private fun buildSubToggleRow(
+        glyph: DexOverlayIcons.Glyph,
+        title: String,
+        subtitle: String,
+        enabled: Boolean,
+        fg: Int,
+        subtle: Int,
+        accent: Int,
+        cardBg: Int,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(if (enabled) Color.argb(66, 76, 163, 255) else cardBg)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8) }
+
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(10) }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (enabled) Color.WHITE else Color.argb(38, Color.red(fg), Color.green(fg), Color.blue(fg)))
+                }
+                addView(ImageView(context).apply {
+                    setImageDrawable(DexOverlayIcons.glyph(glyph, if (enabled) Color.rgb(24, 32, 45) else fg))
+                    layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+                })
+            })
+
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(context).apply {
+                text = title
+                textSize = 11.2f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fg)
+            })
+            col.addView(TextView(context).apply {
+                text = subtitle
+                textSize = 9.0f
+                setTextColor(subtle)
+                maxLines = 2
+            })
+            addView(col)
+
+            // Crisp pill status switch indicator
+            addView(TextView(context).apply {
+                text = if (enabled) "ON" else "OFF"
+                textSize = 9.2f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(9), dp(4), dp(9), dp(4))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (enabled) accent else Color.argb(85, 160, 168, 180))
+                }
+            })
+
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun buildQuickSettingsPopupView(): LinearLayout {
+        val prefs = DexPreferences(this)
+        val dark = prefs.loadDarkMode()
+        val ramSaver = prefs.loadRamSaverMode()
+        val freeformOn = prefs.loadFreeformEnabled()
+        val orientationMode = prefs.loadOrientationMode()
+        val status = DeviceIntegration.getSystemStatus(this)
+        val tint = DeviceIntegration.getTaskbarTintArgb(
+            preset = prefs.loadWallpaper(),
+            customColorArgb = prefs.loadCustomWallpaperColorArgb(),
+            darkMode = dark,
+            alpha = if (ramSaver) 248 else 238,
+        )
+        val fg = getForegroundArgb(dark)
+        val subtle = Color.argb(198, Color.red(fg), Color.green(fg), Color.blue(fg))
+        val accent = Color.rgb(76, 163, 255)
+        val cardBg = if (dark) Color.argb(26, 255, 255, 255) else Color.argb(16, 0, 0, 0)
+        val borderArgb = if (dark) Color.argb(48, 255, 255, 255) else Color.argb(36, 0, 0, 0)
+        val activeIconColor = Color.rgb(24, 32, 45)
+        val inactiveCircleBg = Color.argb(38, Color.red(fg), Color.green(fg), Color.blue(fg))
+
+        fun makeWidePill(
+            glyph: DexOverlayIcons.Glyph,
+            label: String,
+            active: Boolean,
+            onClick: () -> Unit,
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(6), dp(10), dp(6))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(20).toFloat()
+                    setColor(if (active) Color.argb(72, 76, 163, 255) else cardBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f)
+                val badge = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                        marginEnd = dp(8)
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (active) Color.WHITE else inactiveCircleBg)
+                    }
+                    addView(ImageView(context).apply {
+                        setImageDrawable(DexOverlayIcons.glyph(glyph, if (active) activeIconColor else fg))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+                    })
+                }
+                addView(badge)
+                addView(TextView(context).apply {
+                    text = label
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(fg)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                setOnClickListener { onClick() }
+            }
+        }
+
+        fun makeCircleTile(
+            glyph: DexOverlayIcons.Glyph,
+            label: String,
+            active: Boolean,
+            onClick: () -> Unit,
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(2), dp(5), dp(2), dp(5))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                val circle = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                        bottomMargin = dp(4)
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (active) Color.WHITE else inactiveCircleBg)
+                    }
+                    addView(ImageView(context).apply {
+                        setImageDrawable(DexOverlayIcons.glyph(glyph, if (active) activeIconColor else fg))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+                    })
+                }
+                addView(circle)
+                addView(TextView(context).apply {
+                    text = label
+                    textSize = 9.2f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (active) fg else subtle)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                setOnClickListener { onClick() }
+            }
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(tint)
+                setStroke(1.coerceAtLeast(dp(0.8f)), borderArgb)
+            }
+
+            if (controlPanelPage == ControlPanelPage.WIFI) {
+                val wifiOn = DeviceIntegration.isWifiEnabled(this@DexTaskbarAccessibilityService)
+                val netLabel = DeviceIntegration.getWifiNetworkLabel(this@DexTaskbarAccessibilityService)
+                addView(buildSubPanelHeader("Wi-Fi", netLabel, fg, subtle, cardBg))
+                addView(
+                    buildSubToggleRow(
+                        glyph = if (wifiOn) DexOverlayIcons.Glyph.WIFI_ON else DexOverlayIcons.Glyph.WIFI_OFF,
+                        title = "Wi-Fi",
+                        subtitle = if (wifiOn) {
+                            if (status.isWifiConnected) "Terhubung • $netLabel" else "Aktif • Mencari jaringan"
+                        } else {
+                            "Ketuk untuk menyalakan Wi-Fi"
+                        },
+                        enabled = wifiOn,
+                        fg = fg,
+                        subtle = subtle,
+                        accent = accent,
+                        cardBg = cardBg,
+                    ) {
+                        val toggled = DeviceIntegration.setWifiEnabledInPlace(this@DexTaskbarAccessibilityService, !wifiOn)
+                        if (toggled) {
+                            handler.postDelayed({
+                                updateSystemTray()
+                                if (quickSettingsPopupView != null) showQuickSettingsPopup()
+                            }, 350L)
+                        } else {
+                            dismissQuickSettingsPopup()
+                            DeviceIntegration.openWifiPanelOrSettings(this@DexTaskbarAccessibilityService)
+                        }
+                    },
+                )
+                addView(TextView(context).apply {
+                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        "Android 10+ membatasi tombol Wi-Fi langsung; gunakan panel cepat di bawah untuk memilih jaringan."
+                    } else {
+                        "Status jaringan diperbarui langsung di sini tanpa meninggalkan aplikasi Anda."
+                    }
+                    textSize = 8.9f
+                    setTextColor(subtle)
+                    setPadding(dp(4), 0, dp(4), dp(8))
+                })
+                addView(makePopupActionRow(
+                    label = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Buka Panel Wi-Fi Cepat" else "Pilih Jaringan Wi-Fi Lain",
+                    textColor = accent,
+                    bgColor = Color.argb(38, 76, 163, 255),
+                ) {
+                    dismissQuickSettingsPopup()
+                    DeviceIntegration.openWifiPanelOrSettings(this@DexTaskbarAccessibilityService)
+                })
+                return@apply
+            }
+
+            if (controlPanelPage == ControlPanelPage.BLUETOOTH) {
+                val btOn = status.isBluetoothEnabled
+                val paired = DeviceIntegration.getPairedBluetoothDeviceNames(this@DexTaskbarAccessibilityService)
+                addView(buildSubPanelHeader("Bluetooth", if (btOn) "Aktif" else "Nonaktif", fg, subtle, cardBg))
+                addView(
+                    buildSubToggleRow(
+                        glyph = if (btOn) DexOverlayIcons.Glyph.BLUETOOTH_ON else DexOverlayIcons.Glyph.BLUETOOTH_OFF,
+                        title = "Bluetooth",
+                        subtitle = if (btOn) "Terlihat & siap terhubung" else "Ketuk untuk menyalakan Bluetooth",
+                        enabled = btOn,
+                        fg = fg,
+                        subtle = subtle,
+                        accent = accent,
+                        cardBg = cardBg,
+                    ) {
+                        val toggled = DeviceIntegration.setBluetoothEnabledInPlace(this@DexTaskbarAccessibilityService, !btOn)
+                        if (toggled) {
+                            handler.postDelayed({
+                                if (quickSettingsPopupView != null) showQuickSettingsPopup()
+                            }, 450L)
+                        } else {
+                            dismissQuickSettingsPopup()
+                            DeviceIntegration.openSystemSettings(this@DexTaskbarAccessibilityService, Settings.ACTION_BLUETOOTH_SETTINGS)
+                        }
+                    },
+                )
+                val listCard = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(14).toFloat()
+                        setColor(cardBg)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { bottomMargin = dp(8) }
+                }
+                listCard.addView(TextView(context).apply {
+                    text = "Perangkat Tersimpan"
+                    textSize = 9.2f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(subtle)
+                    setPadding(0, 0, 0, dp(4))
+                })
+                if (paired.isEmpty()) {
+                    listCard.addView(TextView(context).apply {
+                        text = if (btOn) "Belum ada perangkat tersimpan" else "Nyalakan Bluetooth untuk melihat daftar perangkat"
+                        textSize = 9.0f
+                        setTextColor(fg)
+                    })
+                } else {
+                    paired.forEach { name ->
+                        listCard.addView(TextView(context).apply {
+                            text = "• $name"
+                            textSize = 9.8f
+                            setTextColor(fg)
+                            setPadding(0, dp(3), 0, dp(3))
+                        })
+                    }
+                }
+                addView(listCard)
+                addView(makePopupActionRow("Pasangkan Perangkat Baru", accent, Color.argb(38, 76, 163, 255)) {
+                    dismissQuickSettingsPopup()
+                    DeviceIntegration.openSystemSettings(this@DexTaskbarAccessibilityService, Settings.ACTION_BLUETOOTH_SETTINGS)
+                })
+                return@apply
+            }
+
+            if (controlPanelPage == ControlPanelPage.DATA) {
+                val mobileOn = status.isMobileDataAvailable
+                addView(buildSubPanelHeader("Data Seluler", if (mobileOn) "Aktif" else "Tidak aktif", fg, subtle, cardBg))
+                addView(
+                    buildSubToggleRow(
+                        glyph = DexOverlayIcons.Glyph.DATA_SWAP,
+                        title = "Data Seluler",
+                        subtitle = if (mobileOn) "Koneksi data seluler aktif" else "Menggunakan Wi-Fi atau offline",
+                        enabled = mobileOn,
+                        fg = fg,
+                        subtle = subtle,
+                        accent = accent,
+                        cardBg = cardBg,
+                    ) {
+                        dismissQuickSettingsPopup()
+                        DeviceIntegration.openInternetPanelOrSettings(this@DexTaskbarAccessibilityService)
+                    },
+                )
+                addView(makePopupActionRow("Atur Kartu SIM & Data", accent, Color.argb(38, 76, 163, 255)) {
+                    dismissQuickSettingsPopup()
+                    DeviceIntegration.openInternetPanelOrSettings(this@DexTaskbarAccessibilityService)
+                })
+                return@apply
+            }
+
+            // Row 1: Wide Wi-Fi & Bluetooth pills (open dedicated in-place sub-panels!)
+            val topRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(9) }
+            }
+            topRow.addView(
+                makeWidePill(
+                    glyph = if (status.isWifiConnected) DexOverlayIcons.Glyph.WIFI_ON else DexOverlayIcons.Glyph.WIFI_OFF,
+                    label = "Wi-Fi",
+                    active = status.isWifiConnected || DeviceIntegration.isWifiEnabled(this@DexTaskbarAccessibilityService),
+                ) {
+                    controlPanelPage = ControlPanelPage.WIFI
+                    showQuickSettingsPopup()
+                }.apply {
+                    (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+                },
+            )
+            topRow.addView(
+                makeWidePill(
+                    glyph = if (status.isBluetoothEnabled) DexOverlayIcons.Glyph.BLUETOOTH_ON else DexOverlayIcons.Glyph.BLUETOOTH_OFF,
+                    label = "Bluetooth",
+                    active = status.isBluetoothEnabled,
+                ) {
+                    controlPanelPage = ControlPanelPage.BLUETOOTH
+                    showQuickSettingsPopup()
+                },
+            )
+            addView(topRow)
+
+            // Middle 2x4 rounded circular quick-toggles cluster
+            val gridCard = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(16).toFloat()
+                    setColor(cardBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(9) }
+            }
+
+            val row1 = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(4) }
+            }
+            row1.addView(
+                makeCircleTile(
+                    glyph = if (status.isMuted) DexOverlayIcons.Glyph.VOLUME_MUTED else DexOverlayIcons.Glyph.VOLUME_ON,
+                    label = "Suara",
+                    active = !status.isMuted,
+                ) {
+                    val nextVol = if (status.isMuted || status.volumePercent == 0) 60 else 0
+                    DeviceIntegration.setMediaVolumePercent(this@DexTaskbarAccessibilityService, nextVol)
+                    updateSystemTray()
+                    showQuickSettingsPopup()
+                },
+            )
+            row1.addView(
+                makeCircleTile(
+                    glyph = DexOverlayIcons.Glyph.DATA_SWAP,
+                    label = "Data",
+                    active = status.isMobileDataAvailable,
+                ) {
+                    controlPanelPage = ControlPanelPage.DATA
+                    showQuickSettingsPopup()
+                },
+            )
+            row1.addView(
+                makeCircleTile(
+                    glyph = if (dark) DexOverlayIcons.Glyph.DARK_MODE else DexOverlayIcons.Glyph.LIGHT_MODE,
+                    label = "Gelap",
+                    active = dark,
+                ) {
+                    prefs.saveDarkMode(!dark)
+                    syncOverlayState(forceRebuild = true)
+                    showQuickSettingsPopup()
+                },
+            )
+            row1.addView(
+                makeCircleTile(
+                    glyph = DexOverlayIcons.Glyph.ROTATE,
+                    label = orientationMode.label.substringBefore(" "),
+                    active = orientationMode != OrientationMode.PORTRAIT,
+                ) {
+                    val next = when (orientationMode) {
+                        OrientationMode.LANDSCAPE -> OrientationMode.AUTO
+                        OrientationMode.AUTO -> OrientationMode.PORTRAIT
+                        OrientationMode.PORTRAIT -> OrientationMode.LANDSCAPE
+                    }
+                    prefs.saveOrientationMode(next)
+                    showQuickSettingsPopup()
+                },
+            )
+            gridCard.addView(row1)
+
+            val row2 = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+            }
+            row2.addView(
+                makeCircleTile(
+                    glyph = DexOverlayIcons.Glyph.RAM_SAVER,
+                    label = "Hemat RAM",
+                    active = ramSaver,
+                ) {
+                    prefs.saveRamSaverMode(!ramSaver)
+                    syncOverlayState(forceRebuild = true)
+                    showQuickSettingsPopup()
+                },
+            )
+            row2.addView(
+                makeCircleTile(
+                    glyph = DexOverlayIcons.Glyph.FREEFORM,
+                    label = "Freeform",
+                    active = freeformOn,
+                ) {
+                    prefs.saveFreeformEnabled(!freeformOn)
+                    showQuickSettingsPopup()
+                },
+            )
+            row2.addView(
+                makeCircleTile(
+                    glyph = DexOverlayIcons.Glyph.SPLIT_DESKTOP,
+                    label = "Jendela",
+                    active = false,
+                ) {
+                    toggleFreeformPopup()
+                },
+            )
+            row2.addView(
+                makeCircleTile(
+                    glyph = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        DexOverlayIcons.Glyph.LOCK
+                    } else {
+                        DexOverlayIcons.Glyph.NOTIFICATIONS
+                    },
+                    label = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) "Kunci" else "Notif",
+                    active = false,
+                ) {
+                    dismissQuickSettingsPopup()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                    } else {
+                        performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+                    }
+                },
+            )
+            gridCard.addView(row2)
+            addView(gridCard)
+
+            // Volume slider pill
+            val volPctLabel = TextView(context).apply {
+                text = "${status.volumePercent}%"
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(subtle)
+                layoutParams = LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.WRAP_CONTENT)
+                gravity = Gravity.END
+            }
+            val volIcon = ImageView(context).apply {
+                setImageDrawable(
+                    DexOverlayIcons.glyph(
+                        if (status.isMuted) DexOverlayIcons.Glyph.VOLUME_MUTED else DexOverlayIcons.Glyph.VOLUME_ON,
+                        fg,
+                    ),
+                )
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply {
+                    marginEnd = dp(4)
+                }
+            }
+            val seekBar = SeekBar(context).apply {
+                max = 100
+                progress = status.volumePercent
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                progressTintList = ColorStateList.valueOf(if (dark) Color.WHITE else accent)
+                progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, Color.red(fg), Color.green(fg), Color.blue(fg)))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            DeviceIntegration.setMediaVolumePercent(this@DexTaskbarAccessibilityService, progress)
+                            volPctLabel.text = "$progress%"
+                            volIcon.setImageDrawable(
+                                DexOverlayIcons.glyph(
+                                    if (progress == 0) DexOverlayIcons.Glyph.VOLUME_MUTED else DexOverlayIcons.Glyph.VOLUME_ON,
+                                    fg,
+                                ),
+                            )
+                            updateSystemTray()
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+                })
+            }
+            val volRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(12), 0)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(cardBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(34),
+                ).apply { bottomMargin = dp(9) }
+                addView(volIcon)
+                addView(seekBar)
+                addView(volPctLabel)
+            }
+            addView(volRow)
+
+            // Bottom device/battery pill + explicit close button (never jumps into LiteDeX)
+            val footerRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(6), 0)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(18).toFloat()
+                    setColor(cardBg)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(34),
+                )
+            }
+            footerRow.addView(TextView(context).apply {
+                text = "Output media • ${status.deviceModel}"
+                textSize = 9.6f
+                setTextColor(Color.argb(220, Color.red(fg), Color.green(fg), Color.blue(fg)))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            footerRow.addView(TextView(context).apply {
+                text = "${status.batteryPercent}%"
+                textSize = 9.8f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(accent)
+                setPadding(dp(6), 0, dp(6), 0)
+            })
+            footerRow.addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                addView(ImageView(context).apply {
+                    setImageDrawable(DexOverlayIcons.glyph(DexOverlayIcons.Glyph.CLOSE, subtle))
+                    layoutParams = LinearLayout.LayoutParams(dp(12), dp(12))
+                })
+                setOnClickListener { dismissQuickSettingsPopup() }
+            })
+            addView(footerRow)
+        }
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -991,13 +1741,13 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
 
     private fun openLiteDexAction(action: String) {
         dismissFreeformPopup()
+        dismissQuickSettingsPopup()
         try {
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 when (action) {
                     ACTION_DRAWER -> putExtra(EXTRA_OPEN_DRAWER, true)
                     ACTION_SEARCH -> putExtra(EXTRA_OPEN_SEARCH, true)
-                    ACTION_QUICK_SETTINGS -> putExtra(EXTRA_OPEN_QUICK_SETTINGS, true)
                 }
             }
             startActivity(intent)
@@ -1007,6 +1757,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
 
     private fun openLiteDexBuiltIn(builtInId: String) {
         dismissFreeformPopup()
+        dismissQuickSettingsPopup()
         try {
             val intent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -1088,9 +1839,11 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
     }
 
     private fun cleanupOverlay() {
+        removeViewSafely(quickSettingsPopupView)
         removeViewSafely(freeformPopupView)
         removeViewSafely(rootBarView)
         removeViewSafely(collapsedPillView)
+        quickSettingsPopupView = null
         freeformPopupView = null
         rootBarView = null
         collapsedPillView = null
@@ -1115,7 +1868,6 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         private const val ACTION_HOME = "home"
         private const val ACTION_DRAWER = "drawer"
         private const val ACTION_SEARCH = "search"
-        private const val ACTION_QUICK_SETTINGS = "quick_settings"
 
         @Volatile
         private var instance: DexTaskbarAccessibilityService? = null
@@ -1134,6 +1886,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
                     svc.handler.removeCallbacks(svc.retryRunnable)
                     svc.handler.postDelayed(svc.retryRunnable, 350L)
                 } else {
+                    svc.dismissQuickSettingsPopup()
                     svc.dismissFreeformPopup()
                     svc.handler.removeCallbacks(svc.retryRunnable)
                     svc.syncOverlayState(forceRebuild = false)
@@ -1154,6 +1907,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             val svc = instance ?: return
             svc.handler.post {
                 svc.isCollapsed = false
+                svc.dismissQuickSettingsPopup()
                 svc.dismissFreeformPopup()
                 svc.syncOverlayState(forceRebuild = true)
             }

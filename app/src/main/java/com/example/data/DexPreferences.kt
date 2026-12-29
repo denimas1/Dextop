@@ -54,6 +54,22 @@ class DexPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_PERSISTENT_TASKBAR, enabled).apply()
     }
 
+    fun loadStorageTreeUri(): String? = prefs.getString(KEY_STORAGE_TREE_URI, null)
+
+    fun loadStorageTreeLabel(): String? = prefs.getString(KEY_STORAGE_TREE_LABEL, null)
+
+    fun saveStorageTree(uriString: String?, label: String?) {
+        prefs.edit().apply {
+            if (uriString.isNullOrBlank()) {
+                remove(KEY_STORAGE_TREE_URI)
+                remove(KEY_STORAGE_TREE_LABEL)
+            } else {
+                putString(KEY_STORAGE_TREE_URI, uriString)
+                putString(KEY_STORAGE_TREE_LABEL, label ?: "Folder Dipilih")
+            }
+        }.apply()
+    }
+
     fun loadDarkMode(): Boolean = prefs.getBoolean(KEY_DARK_MODE, true)
 
     fun saveDarkMode(enabled: Boolean) {
@@ -67,8 +83,8 @@ class DexPreferences(context: Context) {
     }
 
     fun loadOrientationMode(): OrientationMode {
-        val id = prefs.getString(KEY_ORIENTATION, OrientationMode.AUTO.id)
-        return OrientationMode.entries.firstOrNull { it.id == id } ?: OrientationMode.AUTO
+        val id = prefs.getString(KEY_ORIENTATION, OrientationMode.LANDSCAPE.id)
+        return OrientationMode.entries.firstOrNull { it.id == id } ?: OrientationMode.LANDSCAPE
     }
 
     fun saveOrientationMode(mode: OrientationMode) {
@@ -229,6 +245,8 @@ class DexPreferences(context: Context) {
         private const val KEY_CUSTOM_WALLPAPER_COLOR = "custom_wallpaper_color"
         private const val KEY_KEEP_ALIVE = "keep_alive_background"
         private const val KEY_PERSISTENT_TASKBAR = "persistent_taskbar_enabled"
+        private const val KEY_STORAGE_TREE_URI = "storage_tree_uri"
+        private const val KEY_STORAGE_TREE_LABEL = "storage_tree_label"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_RAM_SAVER = "ram_saver"
         private const val KEY_ORIENTATION = "orientation_mode_v3"

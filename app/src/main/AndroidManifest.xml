@@ -2,10 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Minimal normal permissions for LiteDeX browser, status tray, and device monitor -->
+    <!-- Minimal permissions for LiteDeX browser, status tray, overlay, and device monitor -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Scoped strictly to Android 11 and below for in-place Bluetooth Control Center toggle on Oppo A3s -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 
     <!-- Play-policy compliant package visibility for real launcher app discovery (Android 11+) -->
     <queries>
@@ -31,7 +36,7 @@
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
             android:clearTaskOnLaunch="true"
-            android:screenOrientation="unspecified"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.MyApplication">
@@ -54,6 +59,19 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/dex_accessibility_service" />
+        </service>
+
+        <service
+            android:name=".service.DexFreeformAccessibilityService"
+            android:exported="true"
+            android:label="@string/freeform_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/dex_freeform_accessibility_service" />
         </service>
     </application>
 

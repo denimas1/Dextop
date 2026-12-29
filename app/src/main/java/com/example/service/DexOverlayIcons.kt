@@ -33,6 +33,17 @@ object DexOverlayIcons {
         SIGNAL,
         COLLAPSE_DOWN,
         CHARGING_BOLT,
+        BLUETOOTH_ON,
+        BLUETOOTH_OFF,
+        DATA_SWAP,
+        DARK_MODE,
+        LIGHT_MODE,
+        ROTATE,
+        RAM_SAVER,
+        FREEFORM,
+        LOCK,
+        NOTIFICATIONS,
+        CLOSE,
     }
 
     fun glyph(type: Glyph, color: Int): Drawable = GlyphDrawable(type, color)
@@ -194,6 +205,96 @@ object DexOverlayIcons {
                         close()
                     }
                     canvas.drawPath(bolt, fillPaint)
+                }
+                Glyph.BLUETOOTH_ON, Glyph.BLUETOOTH_OFF -> {
+                    val bt = Path().apply {
+                        moveTo(cx - s * 0.16f, cy - s * 0.14f)
+                        lineTo(cx + s * 0.18f, cy + s * 0.16f)
+                        lineTo(cx, cy + s * 0.34f)
+                        lineTo(cx, cy - s * 0.34f)
+                        lineTo(cx + s * 0.18f, cy - s * 0.16f)
+                        lineTo(cx - s * 0.16f, cy + s * 0.14f)
+                    }
+                    canvas.drawPath(bt, strokePaint)
+                    if (type == Glyph.BLUETOOTH_OFF) {
+                        canvas.drawLine(cx - s * 0.32f, cy - s * 0.30f, cx + s * 0.32f, cy + s * 0.30f, strokePaint)
+                    }
+                }
+                Glyph.DATA_SWAP -> {
+                    // Up arrow (left)
+                    val lx = cx - s * 0.13f
+                    canvas.drawLine(lx, cy + s * 0.24f, lx, cy - s * 0.24f, strokePaint)
+                    canvas.drawLine(lx - s * 0.12f, cy - s * 0.11f, lx, cy - s * 0.25f, strokePaint)
+                    canvas.drawLine(lx + s * 0.12f, cy - s * 0.11f, lx, cy - s * 0.25f, strokePaint)
+                    // Down arrow (right)
+                    val rx = cx + s * 0.13f
+                    canvas.drawLine(rx, cy - s * 0.24f, rx, cy + s * 0.24f, strokePaint)
+                    canvas.drawLine(rx - s * 0.12f, cy + s * 0.11f, rx, cy + s * 0.25f, strokePaint)
+                    canvas.drawLine(rx + s * 0.12f, cy + s * 0.11f, rx, cy + s * 0.25f, strokePaint)
+                }
+                Glyph.DARK_MODE -> {
+                    val moon = Path().apply {
+                        addCircle(cx, cy, s * 0.28f, Path.Direction.CW)
+                        val cut = Path().apply {
+                            addCircle(cx + s * 0.13f, cy - s * 0.10f, s * 0.23f, Path.Direction.CW)
+                        }
+                        op(cut, Path.Op.DIFFERENCE)
+                    }
+                    canvas.drawPath(moon, fillPaint)
+                }
+                Glyph.LIGHT_MODE -> {
+                    canvas.drawCircle(cx, cy, s * 0.15f, fillPaint)
+                    for (deg in 0 until 360 step 45) {
+                        val rad = Math.toRadians(deg.toDouble())
+                        val sx = cx + (Math.cos(rad) * s * 0.23f).toFloat()
+                        val sy = cy + (Math.sin(rad) * s * 0.23f).toFloat()
+                        val ex = cx + (Math.cos(rad) * s * 0.33f).toFloat()
+                        val ey = cy + (Math.sin(rad) * s * 0.33f).toFloat()
+                        canvas.drawLine(sx, sy, ex, ey, strokePaint)
+                    }
+                }
+                Glyph.ROTATE -> {
+                    val r = s * 0.26f
+                    canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -55f, 250f, false, strokePaint)
+                    val ax = cx + (Math.cos(Math.toRadians(-55.0)) * r).toFloat()
+                    val ay = cy + (Math.sin(Math.toRadians(-55.0)) * r).toFloat()
+                    canvas.drawLine(ax - s * 0.12f, ay - s * 0.02f, ax, ay, strokePaint)
+                    canvas.drawLine(ax + s * 0.01f, ay - s * 0.12f, ax, ay, strokePaint)
+                }
+                Glyph.RAM_SAVER -> {
+                    val r = s * 0.30f
+                    canvas.drawArc(RectF(cx - r, cy - r + s * 0.06f, cx + r, cy + r + s * 0.06f), 190f, 160f, false, strokePaint)
+                    canvas.drawLine(cx, cy + s * 0.12f, cx + s * 0.16f, cy - s * 0.09f, strokePaint)
+                    canvas.drawCircle(cx, cy + s * 0.12f, s * 0.065f, fillPaint)
+                }
+                Glyph.FREEFORM -> {
+                    val backRect = RectF(cx - s * 0.30f, cy - s * 0.24f, cx + s * 0.24f, cy + s * 0.24f)
+                    canvas.drawRoundRect(backRect, s * 0.09f, s * 0.09f, strokePaint)
+                    val pip = RectF(cx - s * 0.02f, cy + s * 0.01f, cx + s * 0.30f, cy + s * 0.28f)
+                    canvas.drawRoundRect(pip, s * 0.06f, s * 0.06f, fillPaint)
+                }
+                Glyph.LOCK -> {
+                    val shackle = RectF(cx - s * 0.15f, cy - s * 0.30f, cx + s * 0.15f, cy - s * 0.02f)
+                    canvas.drawArc(shackle, 180f, 180f, false, strokePaint)
+                    canvas.drawLine(shackle.left, cy - s * 0.16f, shackle.left, cy - s * 0.04f, strokePaint)
+                    canvas.drawLine(shackle.right, cy - s * 0.16f, shackle.right, cy - s * 0.04f, strokePaint)
+                    val body = RectF(cx - s * 0.23f, cy - s * 0.06f, cx + s * 0.23f, cy + s * 0.28f)
+                    canvas.drawRoundRect(body, s * 0.08f, s * 0.08f, fillPaint)
+                }
+                Glyph.NOTIFICATIONS -> {
+                    val bell = Path().apply {
+                        moveTo(cx - s * 0.24f, cy + s * 0.14f)
+                        lineTo(cx - s * 0.17f, cy - s * 0.08f)
+                        cubicTo(cx - s * 0.17f, cy - s * 0.27f, cx + s * 0.17f, cy - s * 0.27f, cx + s * 0.17f, cy - s * 0.08f)
+                        lineTo(cx + s * 0.24f, cy + s * 0.14f)
+                        close()
+                    }
+                    canvas.drawPath(bell, strokePaint)
+                    canvas.drawCircle(cx, cy + s * 0.24f, s * 0.055f, fillPaint)
+                }
+                Glyph.CLOSE -> {
+                    canvas.drawLine(cx - s * 0.20f, cy - s * 0.20f, cx + s * 0.20f, cy + s * 0.20f, strokePaint)
+                    canvas.drawLine(cx + s * 0.20f, cy - s * 0.20f, cx - s * 0.20f, cy + s * 0.20f, strokePaint)
                 }
             }
         }

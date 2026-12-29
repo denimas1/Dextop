@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import com.example.data.OrientationMode
+import com.example.service.DexFreeformAccessibilityService
 import com.example.service.DexTaskbarAccessibilityService
 import com.example.ui.DexLauncherScreen
 import com.example.ui.DexViewModel
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
+        applyOrientationMode(viewModel.uiState.value.orientationMode)
         applyImmersiveDesktopBars()
         handleIncomingIntent(intent)
 
@@ -35,11 +37,7 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             LaunchedEffect(uiState.orientationMode) {
-                requestedOrientation = when (uiState.orientationMode) {
-                    OrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                    OrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    OrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }
+                applyOrientationMode(uiState.orientationMode)
                 applyImmersiveDesktopBars()
             }
 
@@ -107,8 +105,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyOrientationMode(viewModel.uiState.value.orientationMode)
         applyImmersiveDesktopBars()
         DexTaskbarAccessibilityService.setLiteDexForeground(this, true)
+        DexFreeformAccessibilityService.setLiteDexForeground(true)
         viewModel.refreshSystemStatusNow()
         if (hasPausedOnce) {
             viewModel.refreshInstalledAppsIfChanged()
@@ -119,6 +119,18 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         hasPausedOnce = true
         DexTaskbarAccessibilityService.setLiteDexForeground(this, false)
+        DexFreeformAccessibilityService.setLiteDexForeground(false)
+    }
+
+    private fun applyOrientationMode(mode: OrientationMode) {
+        val target = when (mode) {
+            OrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            OrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            OrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
+        }
     }
 
     private fun applyImmersiveDesktopBars() {

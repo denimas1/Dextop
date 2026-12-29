@@ -767,6 +767,8 @@ fun SettingsWindowContent(
     onToggleKeepAlive: (Boolean) -> Unit,
     onTogglePersistentTaskbar: (Boolean) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenOverlayPermission: () -> Unit,
+    onRequestStorageAccess: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
 ) {
@@ -1093,29 +1095,157 @@ fun SettingsWindowContent(
                 }
                 2 -> {
                     item {
-                        SettingsSectionTitle("Taskbar & Freeform Windows via Aksesibilitas")
+                        SettingsSectionTitle("Dua Layanan Aksesibilitas Terpisah (Setelan HP)")
                         Spacer(modifier = Modifier.height(6.dp))
-                        val a11yReady = uiState.accessibilityServiceEnabled
-                        val a11yColor = if (a11yReady) DexEmerald else Color(0xFFFFA53B)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(a11yColor.copy(alpha = 0.14f))
-                                .border(0.7.dp, a11yColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = a11yColor, modifier = Modifier.size(20.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (a11yReady) "Aksesibilitas Taskbar & Freeform Aktif" else "Belum Diaktifkan di Aksesibilitas",
-                                    style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                        val taskbarA11yOn = uiState.accessibilityServiceEnabled
+                        val freeformA11yOn = uiState.freeformServiceEnabled
+                        OneUiSettingsGroup {
+                            // 1. Separate toggle status: LiteDeX Taskbar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("settings_a11y_taskbar_service"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AccessibilityNew,
+                                    contentDescription = null,
+                                    tint = if (taskbarA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                    modifier = Modifier.size(19.dp),
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "LiteDeX Taskbar",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = if (taskbarA11yOn) "Aktif • Taskbar & Control Center mengambang" else "Nonaktif • Nyalakan di Aksesibilitas HP",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
+                                    )
+                                }
                                 Text(
-                                    text = "Ketuk ikon Layar di kanan taskbar mengambang untuk popup Freeform (Mini/Kiri/Kanan/Sedang), Split-Screen, Mode Web PC & Hapus Semua",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.5.sp, lineHeight = 12.sp),
+                                    text = if (taskbarA11yOn) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (taskbarA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            // 2. Separate toggle status: LiteDeX Freeform Windows
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("settings_a11y_freeform_service"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DesktopWindows,
+                                    contentDescription = null,
+                                    tint = if (freeformA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "LiteDeX Freeform Windows",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = if (freeformA11yOn) "Aktif • Tombol Freeform terpisah di semua layar" else "Nonaktif • Toggle ON/OFF terpisah di Aksesibilitas HP",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
+                                    )
+                                }
+                                Text(
+                                    text = if (freeformA11yOn) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (freeformA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        SettingsSectionTitle("Izin Jendela Mengambang & Penyimpanan")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val overlayOn = uiState.overlayPermissionGranted
+                        val storageLabel = uiState.storageTreeLabel
+                        OneUiSettingsGroup {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenOverlayPermission)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("settings_overlay_permission_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Layers,
+                                    contentDescription = null,
+                                    tint = if (overlayOn) DexEmerald else DexBlue,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Izin Jendela Mengambang (Overlay)",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = if (overlayOn) "Diizinkan • Tampil di atas aplikasi lain" else "Belum diizinkan • Ketuk untuk membuka izin HP",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
+                                    )
+                                }
+                                Text(
+                                    text = if (overlayOn) "AKTIF" else "IZINKAN",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (overlayOn) DexEmerald else DexBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.2.sp,
+                                    ),
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onRequestStorageAccess)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("settings_storage_access_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Storage,
+                                    contentDescription = null,
+                                    tint = if (!storageLabel.isNullOrBlank()) DexEmerald else DexBlue,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Akses Folder Penyimpanan",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = if (!storageLabel.isNullOrBlank()) "Diizinkan: $storageLabel" else "Pilih folder aman (tanpa izin baca semua file)",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
+                                    )
+                                }
+                                Text(
+                                    text = if (!storageLabel.isNullOrBlank()) "UBAH" else "PILIH",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (!storageLabel.isNullOrBlank()) DexEmerald else DexBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.2.sp,
+                                    ),
                                 )
                             }
                         }
@@ -1124,15 +1254,15 @@ fun SettingsWindowContent(
                         OneUiSettingsGroup {
                             OneUiSwitchRow(
                                 title = "Taskbar di Semua Aplikasi",
-                                subtitle = "Tampilkan taskbar DeX & popup Freeform di atas aplikasi lain",
+                                subtitle = "Tampilkan taskbar DeX & Control Center mengambang",
                                 checked = uiState.persistentTaskbarEnabled,
                                 testTag = "settings_persistent_taskbar_toggle",
                                 onCheckedChange = onTogglePersistentTaskbar,
                             )
                             HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
                             OneUiSwitchRow(
-                                title = "Aktifkan Freeform Otomatis",
-                                subtitle = "Buka aplikasi dalam jendela mengambang saat didukung sistem",
+                                title = "Aktifkan Freeform Windows",
+                                subtitle = "Tampilkan kontrol & ukuran jendela mengambang",
                                 checked = uiState.freeformEnabled,
                                 testTag = "settings_freeform_toggle",
                                 onCheckedChange = onToggleFreeform,
@@ -1150,12 +1280,12 @@ fun SettingsWindowContent(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Buka Pengaturan Aksesibilitas",
+                                        text = "Buka Pengaturan Aksesibilitas HP",
                                         style = MaterialTheme.typography.titleSmall.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
                                     )
                                     Text(
-                                        text = "Aktifkan \"LiteDeX Taskbar\" sekali saja",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                        text = "Nyalakan \"LiteDeX Taskbar\" & \"LiteDeX Freeform Windows\"",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
                                     )
                                 }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
@@ -1186,48 +1316,6 @@ fun SettingsWindowContent(
                                         ),
                                     )
                                 }
-                            }
-                        }
-                    }
-                    item {
-                        val isReady = uiState.freeformSupport.isReady
-                        val statusColor = if (isReady) DexEmerald else Color(0xFFFFA53B)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(fg.copy(alpha = 0.045f))
-                                .border(0.5.dp, statusColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = if (isReady) "Freeform Sistem Terdeteksi Aktif" else "Dukungan Sistem Freeform (Oppo A3s / ColorOS 5.1)",
-                                style = MaterialTheme.typography.labelMedium.copy(color = statusColor, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                            )
-                            Text(
-                                text = "1. Pengaturan → Tentang Ponsel → ketuk Nomor Versi 7×.\n" +
-                                    "2. Buka Opsi Pengembang di bawah.\n" +
-                                    "3. Aktifkan \"Paksa aktivitas agar dapat diubah ukurannya\" & \"Jendela bentuk bebas\", lalu mulai ulang HP.",
-                                style = MaterialTheme.typography.labelSmall.copy(color = subtle, lineHeight = 14.sp, fontSize = 9.5.sp),
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(DexBlue.copy(alpha = 0.16f))
-                                    .clickable(onClick = onOpenDeveloperOptions)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                    .testTag("settings_open_dev_options"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "Buka Opsi Pengembang",
-                                    style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                                )
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
