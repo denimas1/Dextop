@@ -1,0 +1,683 @@
+package com.example.ui
+
+import android.app.Application
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.BuiltInAppId
+import com.example.data.DesktopWindow
+import com.example.data.DeviceIntegration
+import com.example.data.DexNote
+import com.example.data.DexPreferences
+import com.example.data.DexUiState
+import com.example.data.DrawerStyle
+import com.example.data.FreeformWindowPreset
+import com.example.data.InstalledApp
+import com.example.data.OrientationMode
+import com.example.data.WallpaperPreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class DexViewModel(application: Application) : AndroidViewModel(application) {
+    private val context = application.applicationContext
+    private val prefs = DexPreferences(context)
+
+    private val _uiState = MutableStateFlow(
+        DexUiState(
+            wallpaper = prefs.loadWallpaper(),
+            darkMode = prefs.loadDarkMode(),
+            ramSaverMode = prefs.loadRamSaverMode(),
+            orientationMode = prefs.loadOrientationMode(),
+            drawerStyle = prefs.loadDrawerStyle(),
+            showDock = prefs.loadShowDock(),
+            showDesktopLabels = prefs.loadShowDesktopLabels(),
+            freeformEnabled = prefs.loadFreeformEnabled(),
+            freeformPreset = prefs.loadFreeformPreset(),
+            freeformSupport = DeviceIntegration.getFreeformSupportInfo(context),
+            pinnedDesktopKeys = prefs.loadPinnedDesktopKeys(),
+            pinnedDockKeys = prefs.loadPinnedDockKeys(),
+            notes = prefs.loadNotes(),
+            selectedNoteId = prefs.loadNotes().firstOrNull()?.id,
+            systemStatus = DeviceIntegration.getSystemStatus(context),
+            isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
+        ),
+    )
+    val uiState: StateFlow<DexUiState> = _uiState.asStateFlow()
+
+    private var nextZIndex = 1
+    private var freeformCascadeCounter = 0
+
+    init {
+        refreshInstalledApps()
+        startSystemStatusTicker()
+        openInitialDexWorkspace()
+    }
+
+    private fun openInitialDexWorkspace() {
+        val monitorWindow = DesktopWindow(
+            appId = BuiltInAppId.MONITOR,
+            title = BuiltInAppId.MONITOR.title,
+            offsetXFraction = 0.56f,
+            offsetYFraction = 0.06f,
+            widthFraction = 0.41f,
+            heightFraction = 0.78f,
+            isMinimized = false,
+            isMaximized = false,
+            zIndex = nextZIndex++,
+        )
+        val notesWindow = DesktopWindow(
+            appId = BuiltInAppId.NOTES,
+            title = "LiteDeX Notes — Catatan Cepat",
+            offsetXFraction = 0.19f,
+            offsetYFraction = 0.11f,
+            widthFraction = 0.50f,
+            heightFraction = 0.80f,
+            isMinimized = false,
+            isMaximized = false,
+            zIndex = nextZIndex++,
+        )
+        _uiState.update {
+            it.copy(
+                windows = listOf(monitorWindow, notesWindow),
+                activeWindowId = BuiltInAppId.NOTES,
+            )
+        }
+    }
+
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingApps = true) }
+            val builtIns = DeviceIntegration.getBuiltInAppEntries()
+            val external = withContext(Dispatchers.IO) {
+                val iconPx = if (_uiState.value.ramSaverMode) 72 else 96
+                DeviceIntegration.loadInstalledApps(context, iconSizePx = iconPx)
+            }
+            _uiState.update {
+                it.copy(
+                    installedApps = builtIns + external,
+                    isLoadingApps = false,
+                    isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
+                )
+            }
+        }
+    }
+
+    private fun startSystemStatusTicker() {
+        viewModelScope.launch {
+            while (true) {
+                val status = withContext(Dispatchers.IO) {
+                    DeviceIntegration.getSystemStatus(context)
+                }
+                _uiState.update {
+                    it.copy(
+                        systemStatus = status,
+                        isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
+                    )
+                }
+                delay(4_000L)
+            }
+        }
+    }
+
+    fun refreshSystemStatusNow() {
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                DeviceIntegration.getSystemStatus(context)
+            }
+            val freeform = withContext(Dispatchers.IO) {
+                DeviceIntegration.getFreeformSupportInfo(context)
+            }
+            _uiState.update {
+                it.copy(
+                    systemStatus = status,
+                    freeformSupport = freeform,
+                    isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
+                )
+            }
+        }
+    }
+
+    // ---- Navigation / Overlays ----
+
+    fun toggleDrawer(open: Boolean? = null) {
+        _uiState.update { state ->
+            val target = open ?: !state.isDrawerOpen
+            state.copy(
+                isDrawerOpen = target,
+                isQuickSettingsOpen = if (target) false else state.isQuickSettingsOpen,
+                isRecentsOpen = if (target) false else state.isRecentsOpen,
+                drawerSearchQuery = if (!target) "" else state.drawerSearchQuery,
+            )
+        }
+    }
+
+    fun openDrawerWithSearch() {
+        _uiState.update {
+            it.copy(
+                isDrawerOpen = true,
+                drawerTab = 0,
+                isQuickSettingsOpen = false,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
+    fun setDrawerTab(tabIndex: Int) {
+        _uiState.update { it.copy(drawerTab = tabIndex) }
+    }
+
+    fun setDrawerSearchQuery(query: String) {
+        _uiState.update { it.copy(drawerSearchQuery = query) }
+    }
+
+    fun setDrawerStyle(style: DrawerStyle) {
+        prefs.saveDrawerStyle(style)
+        _uiState.update { it.copy(drawerStyle = style) }
+    }
+
+    fun toggleQuickSettings(open: Boolean? = null) {
+        refreshSystemStatusNow()
+        _uiState.update { state ->
+            val target = open ?: !state.isQuickSettingsOpen
+            state.copy(
+                isQuickSettingsOpen = target,
+                isDrawerOpen = if (target) false else state.isDrawerOpen,
+                isRecentsOpen = if (target) false else state.isRecentsOpen,
+            )
+        }
+    }
+
+    fun toggleRecents(open: Boolean? = null) {
+        _uiState.update { state ->
+            val target = open ?: !state.isRecentsOpen
+            state.copy(
+                isRecentsOpen = target,
+                isDrawerOpen = if (target) false else state.isDrawerOpen,
+                isQuickSettingsOpen = if (target) false else state.isQuickSettingsOpen,
+            )
+        }
+    }
+
+    fun onHomePressed() {
+        _uiState.update { state ->
+            state.copy(
+                isDrawerOpen = false,
+                isQuickSettingsOpen = false,
+                isRecentsOpen = false,
+                windows = state.windows.map { it.copy(isMinimized = true) },
+                activeWindowId = null,
+            )
+        }
+    }
+
+    fun onBackPressed(): Boolean {
+        val state = _uiState.value
+        return when {
+            state.isLocked -> true
+            state.isQuickSettingsOpen -> {
+                toggleQuickSettings(false)
+                true
+            }
+            state.isDrawerOpen -> {
+                toggleDrawer(false)
+                true
+            }
+            state.isRecentsOpen -> {
+                toggleRecents(false)
+                true
+            }
+            state.activeWindowId != null -> {
+                val active = state.windows.firstOrNull { it.appId == state.activeWindowId && !it.isMinimized }
+                if (active != null) {
+                    closeWindow(active.appId)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
+    }
+
+    fun dismissOverlays() {
+        _uiState.update {
+            it.copy(
+                isDrawerOpen = false,
+                isQuickSettingsOpen = false,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
+    fun setLocked(locked: Boolean) {
+        _uiState.update {
+            it.copy(
+                isLocked = locked,
+                isQuickSettingsOpen = false,
+                isDrawerOpen = false,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
+    // ---- App Launching & Pinning ----
+
+    fun launchApp(app: InstalledApp, overridePreset: FreeformWindowPreset? = null) {
+        if (app.isBuiltIn && app.builtInId != null) {
+            openBuiltInWindow(app.builtInId)
+        } else {
+            val state = _uiState.value
+            val effectivePreset = overridePreset ?: if (state.freeformEnabled) {
+                state.freeformPreset
+            } else {
+                FreeformWindowPreset.FULLSCREEN
+            }
+            val freeformInfo = DeviceIntegration.getFreeformSupportInfo(context)
+            val updatedRecents = (listOf(app.uniqueKey) + state.recentExternalKeys.filterNot { it == app.uniqueKey }).take(4)
+
+            _uiState.update {
+                it.copy(
+                    isDrawerOpen = false,
+                    isQuickSettingsOpen = false,
+                    freeformSupport = freeformInfo,
+                    recentExternalKeys = updatedRecents,
+                )
+            }
+
+            val launched = DeviceIntegration.launchInstalledApp(
+                context = context,
+                app = app,
+                preset = effectivePreset,
+                cascadeIndex = freeformCascadeCounter++,
+            )
+            if (!launched) {
+                showToast("Tidak dapat membuka ${app.label}")
+            } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
+                showToast("Aktifkan Freeform di Opsi Pengembang agar ${app.label} mengambang")
+            } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN) {
+                showToast("Membuka ${app.label} (${effectivePreset.shortLabel})")
+            }
+        }
+    }
+
+    fun openBuiltInWindow(appId: BuiltInAppId) {
+        _uiState.update { state ->
+            val existing = state.windows.firstOrNull { it.appId == appId }
+            val z = nextZIndex++
+            val updatedWindows = if (existing != null) {
+                state.windows.map {
+                    if (it.appId == appId) it.copy(isMinimized = false, zIndex = z) else it
+                }
+            } else {
+                val cascade = (state.windows.size % 4)
+                val newWin = DesktopWindow(
+                    appId = appId,
+                    title = appId.title,
+                    offsetXFraction = 0.08f + cascade * 0.05f,
+                    offsetYFraction = 0.06f + cascade * 0.05f,
+                    widthFraction = when (appId) {
+                        BuiltInAppId.CALCULATOR -> 0.44f
+                        BuiltInAppId.BROWSER -> 0.72f
+                        else -> 0.62f
+                    },
+                    heightFraction = when (appId) {
+                        BuiltInAppId.CALCULATOR -> 0.68f
+                        else -> 0.66f
+                    },
+                    isMinimized = false,
+                    isMaximized = false,
+                    zIndex = z,
+                )
+                state.windows + newWin
+            }
+            state.copy(
+                windows = updatedWindows,
+                activeWindowId = appId,
+                isDrawerOpen = false,
+                isQuickSettingsOpen = false,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
+    fun toggleDesktopPin(key: String) {
+        _uiState.update { state ->
+            val next = if (key in state.pinnedDesktopKeys) {
+                state.pinnedDesktopKeys - key
+            } else {
+                state.pinnedDesktopKeys + key
+            }
+            prefs.savePinnedDesktopKeys(next)
+            state.copy(
+                pinnedDesktopKeys = next,
+                toastMessage = if (key in next) "Disematkan ke Desktop" else "Dilepas dari Desktop",
+            )
+        }
+    }
+
+    fun toggleDockPin(key: String) {
+        _uiState.update { state ->
+            val next = if (key in state.pinnedDockKeys) {
+                state.pinnedDockKeys - key
+            } else {
+                (state.pinnedDockKeys + key).take(8)
+            }
+            prefs.savePinnedDockKeys(next)
+            state.copy(
+                pinnedDockKeys = next,
+                toastMessage = if (key in next) "Disematkan ke Dock" else "Dilepas dari Dock",
+            )
+        }
+    }
+
+    fun openAppInfo(app: InstalledApp) {
+        if (!app.isBuiltIn) {
+            DeviceIntegration.openAppInfo(context, app.packageName)
+        } else {
+            openBuiltInWindow(BuiltInAppId.SETTINGS)
+        }
+    }
+
+    // ---- Window Management ----
+
+    fun bringWindowToFront(appId: BuiltInAppId) {
+        val z = nextZIndex++
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map {
+                    if (it.appId == appId) it.copy(zIndex = z, isMinimized = false) else it
+                },
+                activeWindowId = appId,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
+    fun moveWindow(appId: BuiltInAppId, deltaXFraction: Float, deltaYFraction: Float) {
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map { win ->
+                    if (win.appId == appId && !win.isMaximized) {
+                        val nx = (win.offsetXFraction + deltaXFraction).coerceIn(-0.12f, 0.82f)
+                        val ny = (win.offsetYFraction + deltaYFraction).coerceIn(0f, 0.78f)
+                        win.copy(offsetXFraction = nx, offsetYFraction = ny)
+                    } else {
+                        win
+                    }
+                },
+            )
+        }
+    }
+
+    fun resizeWindow(appId: BuiltInAppId, deltaWFraction: Float, deltaHFraction: Float) {
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map { win ->
+                    if (win.appId == appId && !win.isMaximized) {
+                        win.copy(
+                            widthFraction = (win.widthFraction + deltaWFraction).coerceIn(0.32f, 0.96f),
+                            heightFraction = (win.heightFraction + deltaHFraction).coerceIn(0.36f, 0.94f),
+                        )
+                    } else {
+                        win
+                    }
+                },
+            )
+        }
+    }
+
+    fun toggleMinimizeWindow(appId: BuiltInAppId) {
+        _uiState.update { state ->
+            val target = state.windows.firstOrNull { it.appId == appId } ?: return@update state
+            val minimize = !target.isMinimized
+            val z = if (!minimize) nextZIndex++ else target.zIndex
+            val nextWindows = state.windows.map {
+                if (it.appId == appId) it.copy(isMinimized = minimize, zIndex = z) else it
+            }
+            val nextActive = if (minimize) {
+                nextWindows.filter { !it.isMinimized }.maxByOrNull { it.zIndex }?.appId
+            } else {
+                appId
+            }
+            state.copy(windows = nextWindows, activeWindowId = nextActive)
+        }
+    }
+
+    fun toggleMaximizeWindow(appId: BuiltInAppId) {
+        val z = nextZIndex++
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map {
+                    if (it.appId == appId) it.copy(isMaximized = !it.isMaximized, zIndex = z) else it
+                },
+                activeWindowId = appId,
+            )
+        }
+    }
+
+    fun togglePinWindow(appId: BuiltInAppId) {
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map {
+                    if (it.appId == appId) it.copy(isPinned = !it.isPinned) else it
+                },
+            )
+        }
+    }
+
+    fun toggleTranslucentWindow(appId: BuiltInAppId) {
+        _uiState.update { state ->
+            state.copy(
+                windows = state.windows.map {
+                    if (it.appId == appId) it.copy(isTranslucent = !it.isTranslucent) else it
+                },
+            )
+        }
+    }
+
+    fun closeWindow(appId: BuiltInAppId) {
+        _uiState.update { state ->
+            val remaining = state.windows.filterNot { it.appId == appId }
+            val nextActive = remaining.filter { !it.isMinimized }.maxByOrNull { it.zIndex }?.appId
+            state.copy(windows = remaining, activeWindowId = nextActive)
+        }
+    }
+
+    fun closeAllWindows() {
+        _uiState.update {
+            it.copy(windows = emptyList(), activeWindowId = null, isRecentsOpen = false)
+        }
+    }
+
+    // ---- Notes Mini-App ----
+
+    fun selectNote(noteId: String) {
+        _uiState.update { it.copy(selectedNoteId = noteId) }
+    }
+
+    fun createNewNote() {
+        val newNote = DexNote(
+            id = UUID.randomUUID().toString(),
+            title = "Catatan Baru",
+            content = "",
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        _uiState.update { state ->
+            val next = listOf(newNote) + state.notes
+            prefs.saveNotes(next)
+            state.copy(notes = next, selectedNoteId = newNote.id)
+        }
+    }
+
+    fun updateNote(noteId: String, title: String, content: String) {
+        _uiState.update { state ->
+            val next = state.notes.map {
+                if (it.id == noteId) {
+                    it.copy(title = title, content = content, updatedAtMillis = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+            prefs.saveNotes(next)
+            state.copy(notes = next)
+        }
+    }
+
+    fun deleteNote(noteId: String) {
+        _uiState.update { state ->
+            val next = state.notes.filterNot { it.id == noteId }
+            prefs.saveNotes(next)
+            val nextSelected = if (state.selectedNoteId == noteId) next.firstOrNull()?.id else state.selectedNoteId
+            state.copy(notes = next, selectedNoteId = nextSelected)
+        }
+    }
+
+    // ---- Browser Mini-App ----
+
+    fun setBrowserUrl(url: String) {
+        val normalized = when {
+            url.isBlank() -> "https://www.google.com"
+            url.startsWith("http://") || url.startsWith("https://") -> url
+            url.contains(".") && !url.contains(" ") -> "https://$url"
+            else -> "https://www.google.com/search?q=${java.net.URLEncoder.encode(url, "UTF-8")}"
+        }
+        _uiState.update { it.copy(browserUrl = normalized) }
+    }
+
+    // ---- Settings & Quick Controls ----
+
+    fun setWallpaper(preset: WallpaperPreset) {
+        prefs.saveWallpaper(preset)
+        _uiState.update { it.copy(wallpaper = preset) }
+    }
+
+    fun toggleDarkMode(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.darkMode
+        prefs.saveDarkMode(target)
+        _uiState.update { it.copy(darkMode = target) }
+    }
+
+    fun toggleRamSaverMode(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.ramSaverMode
+        prefs.saveRamSaverMode(target)
+        _uiState.update {
+            it.copy(
+                ramSaverMode = target,
+                toastMessage = if (target) "Mode Hemat RAM aktif (Optimal untuk Oppo A3s)" else "Mode Visual Penuh aktif",
+            )
+        }
+        refreshInstalledApps()
+    }
+
+    fun setOrientationMode(mode: OrientationMode) {
+        prefs.saveOrientationMode(mode)
+        _uiState.update {
+            it.copy(
+                orientationMode = mode,
+                toastMessage = "Orientasi: ${mode.label}",
+            )
+        }
+    }
+
+    fun cycleOrientationMode() {
+        val next = when (_uiState.value.orientationMode) {
+            OrientationMode.AUTO -> OrientationMode.LANDSCAPE
+            OrientationMode.LANDSCAPE -> OrientationMode.PORTRAIT
+            OrientationMode.PORTRAIT -> OrientationMode.AUTO
+        }
+        setOrientationMode(next)
+    }
+
+    fun toggleShowDock(show: Boolean? = null) {
+        val target = show ?: !_uiState.value.showDock
+        prefs.saveShowDock(target)
+        _uiState.update { it.copy(showDock = target) }
+    }
+
+    fun toggleShowDesktopLabels(show: Boolean? = null) {
+        val target = show ?: !_uiState.value.showDesktopLabels
+        prefs.saveShowDesktopLabels(target)
+        _uiState.update { it.copy(showDesktopLabels = target) }
+    }
+
+    fun toggleFreeformEnabled(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.freeformEnabled
+        prefs.saveFreeformEnabled(target)
+        val info = DeviceIntegration.getFreeformSupportInfo(context)
+        _uiState.update {
+            it.copy(
+                freeformEnabled = target,
+                freeformSupport = info,
+                toastMessage = if (target) {
+                    if (info.isReady) {
+                        "Mode Freeform aktif untuk semua aplikasi HP"
+                    } else {
+                        "Mode Freeform aktif • Cek Pengaturan → Freeform"
+                    }
+                } else {
+                    "Mode Freeform nonaktif (buka layar penuh)"
+                },
+            )
+        }
+    }
+
+    fun setFreeformPreset(preset: FreeformWindowPreset) {
+        prefs.saveFreeformPreset(preset)
+        val isFreeform = preset != FreeformWindowPreset.FULLSCREEN
+        if (isFreeform && !_uiState.value.freeformEnabled) {
+            prefs.saveFreeformEnabled(true)
+        }
+        _uiState.update {
+            it.copy(
+                freeformPreset = preset,
+                freeformEnabled = if (isFreeform) true else false,
+                toastMessage = "Ukuran jendela: ${preset.label}",
+            )
+        }
+    }
+
+    fun openDeveloperOptions() = DeviceIntegration.openDeveloperOptions(context)
+
+    fun setVolumePercent(percent: Int) {
+        DeviceIntegration.setMediaVolumePercent(context, percent)
+        _uiState.update { state ->
+            state.copy(
+                systemStatus = state.systemStatus.copy(
+                    volumePercent = percent.coerceIn(0, 100),
+                    isMuted = percent <= 0,
+                ),
+            )
+        }
+    }
+
+    fun toggleMute() {
+        val status = _uiState.value.systemStatus
+        if (status.isMuted || status.volumePercent == 0) {
+            setVolumePercent(60)
+        } else {
+            setVolumePercent(0)
+        }
+    }
+
+    fun openWifiSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_WIFI_SETTINGS)
+    fun openBluetoothSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS)
+    fun openMobileDataSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_DATA_ROAMING_SETTINGS)
+    fun openSoundSettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_SOUND_SETTINGS)
+    fun openSystemDisplaySettings() = DeviceIntegration.openSystemSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
+    fun openDefaultLauncherSettings() = DeviceIntegration.requestDefaultLauncher(context)
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun consumeToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+}

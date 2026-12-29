@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiteDeX</string>
+    <string name="shortcut_my_files">File Saya</string>
+    <string name="shortcut_notes">Catatan</string>
+    <string name="shortcut_calculator">Kalkulator</string>
+    <string name="shortcut_browser">Browser</string>
+    <string name="shortcut_monitor">Performa</string>
+    <string name="shortcut_settings">Pengaturan</string>
+    <string name="tab_personal">Personal</string>
+    <string name="tab_work">Alat DeX</string>
+    <string name="search_apps_hint">Cari aplikasi...</string>
+    <string name="lock_dex">Kunci DeX</string>
+    <string name="exit_dex">Keluar DeX</string>
+    <string name="ram_saver">Hemat RAM</string>
+    <string name="dark_mode">Mode Gelap</string>
+    <string name="rotate_screen">Rotasi DeX</string>
+    <string name="wifi_label">Wi-Fi</string>
+    <string name="bluetooth_label">Bluetooth</string>
+    <string name="sound_label">Suara</string>
+    <string name="mobile_data_label">Data Seluler</string>
+    <string name="set_default_launcher">Jadikan Launcher Utama</string>
+    <string name="pin_to_desktop">Sematkan ke Desktop</string>
+    <string name="pin_to_dock">Sematkan ke Dock</string>
+    <string name="unpin_item">Lepas Sematan</string>
+    <string name="app_info">Info Aplikasi</string>
+    <string name="unlock_hint">Ketuk atau geser ke atas untuk membuka</string>
+</resources>

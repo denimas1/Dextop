@@ -1,0 +1,6 @@
+{
+  "name": "LiteDeX",
+  "description": "Launcher ringan bergaya desktop seperti Samsung DeX untuk Oppo A3s dan perangkat Android dengan jendela mengambang, dock, taskbar, dan pengaturan cepat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
