@@ -48,11 +48,12 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
             persistentTaskbarEnabled = prefs.loadPersistentTaskbarEnabled(),
             accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
             freeformServiceEnabled = DeviceIntegration.isFreeformAccessibilityEnabled(context),
+            pcModeServiceEnabled = DeviceIntegration.isPcModeAccessibilityEnabled(context),
+            pcModeEnabled = prefs.loadPcModeEnabled(),
             overlayPermissionGranted = DeviceIntegration.isOverlayPermissionGranted(context),
             storageTreeLabel = prefs.loadStorageTreeLabel(),
             freeformEnabled = prefs.loadFreeformEnabled(),
             freeformPreset = prefs.loadFreeformPreset(),
-            browserDesktopMode = prefs.loadBrowserDesktopMode(),
             freeformSupport = DeviceIntegration.getFreeformSupportInfo(context),
             pinnedDesktopKeys = prefs.loadPinnedDesktopKeys(),
             pinnedDockKeys = prefs.loadPinnedDockKeys(),
@@ -159,6 +160,8 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                     freeformSupport = freeform,
                     accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
                     freeformServiceEnabled = DeviceIntegration.isFreeformAccessibilityEnabled(context),
+                    pcModeServiceEnabled = DeviceIntegration.isPcModeAccessibilityEnabled(context),
+                    pcModeEnabled = prefs.loadPcModeEnabled(),
                     overlayPermissionGranted = DeviceIntegration.isOverlayPermissionGranted(context),
                     storageTreeLabel = prefs.loadStorageTreeLabel(),
                     isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
@@ -308,9 +311,6 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
             }
             val freeformInfo = DeviceIntegration.getFreeformSupportInfo(context)
 
-            // If user wants floating Freeform mode (default tap) but OS hasn't enabled Freeform,
-            // show an honest DeX popup offering a real floating PC-mode web window, fullscreen native launch,
-            // or Developer Options instead of silently flashing a hidden toast behind fullscreen YouTube.
             if (overridePreset == null && effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
                 _uiState.update {
                     it.copy(
@@ -380,18 +380,26 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 val cascade = (state.windows.size % 4)
+                val (startX, startY) = when (cascade) {
+                    0 -> 0.06f to 0.06f
+                    1 -> 0.44f to 0.05f
+                    2 -> 0.25f to 0.22f
+                    else -> 0.14f to 0.14f
+                }
                 val newWin = DesktopWindow(
                     appId = appId,
                     title = appId.title,
-                    offsetXFraction = 0.08f + cascade * 0.05f,
-                    offsetYFraction = 0.06f + cascade * 0.05f,
+                    offsetXFraction = startX,
+                    offsetYFraction = startY,
                     widthFraction = when (appId) {
-                        BuiltInAppId.CALCULATOR -> 0.44f
-                        BuiltInAppId.BROWSER -> 0.72f
-                        else -> 0.62f
+                        BuiltInAppId.CALCULATOR -> 0.36f
+                        BuiltInAppId.NOTES -> 0.50f
+                        BuiltInAppId.SETTINGS -> 0.56f
+                        else -> 0.50f
                     },
                     heightFraction = when (appId) {
                         BuiltInAppId.CALCULATOR -> 0.68f
+                        BuiltInAppId.SETTINGS -> 0.72f
                         else -> 0.66f
                     },
                     isMinimized = false,
@@ -649,80 +657,6 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Browser Mini-App ----
-
-    fun setBrowserUrl(url: String) {
-        val normalized = when {
-            url.isBlank() -> "https://www.google.com"
-            url.startsWith("http://") || url.startsWith("https://") -> url
-            url.contains(".") && !url.contains(" ") -> "https://$url"
-            else -> "https://www.google.com/search?q=${java.net.URLEncoder.encode(url, "UTF-8")}"
-        }
-        _uiState.update { it.copy(browserUrl = normalized) }
-    }
-
-    fun toggleBrowserDesktopMode(enabled: Boolean? = null) {
-        val target = enabled ?: !_uiState.value.browserDesktopMode
-        prefs.saveBrowserDesktopMode(target)
-        _uiState.update { state ->
-            val adjustedUrl = when {
-                target && state.browserUrl.startsWith("https://m.youtube.com") ->
-                    state.browserUrl.replaceFirst("https://m.youtube.com", "https://www.youtube.com")
-                !target && state.browserUrl.startsWith("https://www.youtube.com") ->
-                    state.browserUrl.replaceFirst("https://www.youtube.com", "https://m.youtube.com")
-                target && state.browserUrl.startsWith("https://m.facebook.com") ->
-                    state.browserUrl.replaceFirst("https://m.facebook.com", "https://www.facebook.com")
-                !target && state.browserUrl.startsWith("https://www.facebook.com") ->
-                    state.browserUrl.replaceFirst("https://www.facebook.com", "https://m.facebook.com")
-                else -> state.browserUrl
-            }
-            state.copy(
-                browserDesktopMode = target,
-                browserUrl = adjustedUrl,
-                toastMessage = if (target) "Browser: Mode PC (Desktop) aktif" else "Browser: Mode Seluler aktif",
-            )
-        }
-    }
-
-    fun openUrlInDexBrowser(url: String, windowTitle: String? = null) {
-        val z = nextZIndex++
-        _uiState.update { state ->
-            val existing = state.windows.firstOrNull { it.appId == BuiltInAppId.BROWSER }
-            val resolvedTitle = windowTitle ?: BuiltInAppId.BROWSER.title
-            val updatedWindows = if (existing != null) {
-                state.windows.map {
-                    if (it.appId == BuiltInAppId.BROWSER) {
-                        it.copy(title = resolvedTitle, isMinimized = false, zIndex = z)
-                    } else {
-                        it
-                    }
-                }
-            } else {
-                val newWin = DesktopWindow(
-                    appId = BuiltInAppId.BROWSER,
-                    title = resolvedTitle,
-                    offsetXFraction = 0.14f,
-                    offsetYFraction = 0.05f,
-                    widthFraction = 0.80f,
-                    heightFraction = 0.84f,
-                    isMinimized = false,
-                    isMaximized = false,
-                    zIndex = z,
-                )
-                state.windows + newWin
-            }
-            state.copy(
-                browserUrl = url,
-                windows = updatedWindows,
-                activeWindowId = BuiltInAppId.BROWSER,
-                pendingLaunchApp = null,
-                isDrawerOpen = false,
-                isQuickSettingsOpen = false,
-                isRecentsOpen = false,
-            )
-        }
-    }
-
     // ---- Settings & Quick Controls ----
 
     fun setWallpaper(preset: WallpaperPreset) {
@@ -949,6 +883,22 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         com.example.service.DexFreeformAccessibilityService.refreshFromApp()
+    }
+
+    fun togglePcModeEnabled(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.pcModeEnabled
+        prefs.savePcModeEnabled(target)
+        _uiState.update {
+            it.copy(
+                pcModeEnabled = target,
+                toastMessage = if (target) {
+                    "Mode PC aktif • Bilah jendela Multi-Window DeX di atas aplikasi"
+                } else {
+                    "Mode PC nonaktif"
+                },
+            )
+        }
+        com.example.service.DexPcModeAccessibilityService.refreshFromApp()
     }
 
     fun setFreeformPreset(preset: FreeformWindowPreset) {

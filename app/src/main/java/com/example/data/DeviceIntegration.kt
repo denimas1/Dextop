@@ -536,6 +536,22 @@ object DeviceIntegration {
         }
     }
 
+    fun isPcModeAccessibilityEnabled(context: Context): Boolean {
+        return try {
+            val expected = "${context.packageName}/com.example.service.DexPcModeAccessibilityService"
+            val expectedShort = "${context.packageName}/.service.DexPcModeAccessibilityService"
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            enabledServices.split(':').any {
+                it.equals(expected, ignoreCase = true) || it.equals(expectedShort, ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun isOverlayPermissionGranted(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {

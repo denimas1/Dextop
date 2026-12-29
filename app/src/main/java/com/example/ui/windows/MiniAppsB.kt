@@ -1,8 +1,5 @@
 package com.example.ui.windows
 
-import android.annotation.SuppressLint
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,13 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
@@ -81,11 +72,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.DeviceIntegration
 import com.example.data.DexUiState
 import com.example.data.DrawerStyle
@@ -100,367 +89,7 @@ import com.example.ui.theme.DexTeal
 import com.example.ui.theme.JetBrainsMono
 import java.util.Locale
 
-// ---- 4. SAMSUNG INTERNET DeX STYLE (Reference 1 top-right browser!) ----
-
-private const val DESKTOP_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun BrowserWindowContent(
-    currentUrl: String,
-    desktopMode: Boolean,
-    onToggleDesktopMode: () -> Unit,
-    onNavigate: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    var addressInput by remember(currentUrl) { mutableStateOf(currentUrl) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var rendererCrashed by remember { mutableStateOf(false) }
-    var useSoftwareLayer by remember { mutableStateOf(false) }
-    var reloadNonce by remember { mutableStateOf(0) }
-    var lastAppliedDesktopMode by remember { mutableStateOf(desktopMode) }
-    val fg = MaterialTheme.colorScheme.onSurface
-    val subtle = MaterialTheme.colorScheme.onSurfaceVariant
-
-    val bookmarks = listOf(
-        "YouTube" to (if (desktopMode) "https://www.youtube.com" else "https://m.youtube.com"),
-        "Google" to "https://www.google.com",
-        "Instagram" to "https://www.instagram.com",
-        "WhatsApp" to "https://web.whatsapp.com",
-        "Facebook" to (if (desktopMode) "https://www.facebook.com" else "https://m.facebook.com"),
-        "Maps" to "https://maps.google.com",
-        "Wikipedia" to "https://id.wikipedia.org",
-        "Berita" to "https://news.google.com",
-        "Spotify" to "https://open.spotify.com",
-    )
-
-    fun destroySafely(wv: WebView?) {
-        if (wv == null) return
-        try {
-            wv.stopLoading()
-            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-            wv.removeAllViews()
-            wv.destroy()
-        } catch (_: Exception) {
-        }
-    }
-
-    fun applyDesktopMode(wv: WebView, enabled: Boolean) {
-        wv.settings.apply {
-            userAgentString = if (enabled) {
-                DESKTOP_USER_AGENT
-            } else {
-                android.webkit.WebSettings.getDefaultUserAgent(context)
-            }
-            useWideViewPort = enabled
-            loadWithOverviewMode = enabled
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
-        }
-    }
-
-    // Properly release the Chromium renderer when the floating window closes/rebuilds
-    androidx.compose.runtime.DisposableEffect(webViewRef) {
-        val current = webViewRef
-        onDispose {
-            destroySafely(current)
-            if (webViewRef === current) {
-                webViewRef = null
-            }
-        }
-    }
-
-    LaunchedEffect(currentUrl, reloadNonce) {
-        if (!rendererCrashed) {
-            webViewRef?.let { wv ->
-                if (wv.url != currentUrl && wv.originalUrl != currentUrl) {
-                    wv.loadUrl(currentUrl)
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(desktopMode) {
-        if (desktopMode != lastAppliedDesktopMode) {
-            lastAppliedDesktopMode = desktopMode
-            if (!rendererCrashed) {
-                webViewRef?.let { wv ->
-                    applyDesktopMode(wv, desktopMode)
-                    wv.loadUrl(currentUrl)
-                }
-            }
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Sleek desktop browser toolbar (Back / Forward / Refresh / Rounded URL Pill / PC Mode / External)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(fg.copy(alpha = 0.04f))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            BrowserIconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "Mundur", fg) {
-                if (!rendererCrashed && webViewRef?.canGoBack() == true) webViewRef?.goBack()
-            }
-            BrowserIconBtn(Icons.AutoMirrored.Rounded.ArrowForward, "Maju", fg) {
-                if (!rendererCrashed && webViewRef?.canGoForward() == true) webViewRef?.goForward()
-            }
-            BrowserIconBtn(Icons.Rounded.Refresh, "Muat Ulang", fg, "browser_refresh_btn") {
-                if (rendererCrashed) {
-                    rendererCrashed = false
-                    reloadNonce++
-                } else {
-                    webViewRef?.reload()
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(28.dp)
-                    .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.075f))
-                    .border(0.5.dp, fg.copy(alpha = 0.1f), CircleShape)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = DexEmerald,
-                    modifier = Modifier.size(11.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                BasicTextField(
-                    value = addressInput,
-                    onValueChange = { addressInput = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = 10.5.sp),
-                    cursorBrush = SolidColor(DexBlue),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        if (rendererCrashed) {
-                            rendererCrashed = false
-                            reloadNonce++
-                        }
-                        onNavigate(addressInput)
-                    }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("browser_url_input"),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .height(26.dp)
-                    .clip(CircleShape)
-                    .background(if (desktopMode) DexBlue.copy(alpha = 0.16f) else fg.copy(alpha = 0.07f))
-                    .border(
-                        0.6.dp,
-                        if (desktopMode) DexBlue.copy(alpha = 0.45f) else fg.copy(alpha = 0.12f),
-                        CircleShape,
-                    )
-                    .clickable(onClick = onToggleDesktopMode)
-                    .padding(horizontal = 8.dp)
-                    .testTag("browser_pc_mode_btn"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DesktopWindows,
-                    contentDescription = "Mode Desktop PC",
-                    tint = if (desktopMode) DexBlue else subtle,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = if (desktopMode) "PC" else "HP",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (desktopMode) DexBlue else subtle,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 9.sp,
-                    ),
-                )
-            }
-            BrowserIconBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Buka Eksternal", fg, "browser_external_btn") {
-                DeviceIntegration.openExternalUrl(context, currentUrl)
-            }
-        }
-
-        // Bookmark bar (DeX Web Apps)
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(fg.copy(alpha = 0.025f))
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(bookmarks) { (name, url) ->
-                val active = currentUrl.startsWith(url)
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (active) DexBlue else subtle,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 9.5.sp,
-                    ),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (active) DexBlue.copy(alpha = 0.14f) else fg.copy(alpha = 0.055f))
-                        .clickable {
-                            if (rendererCrashed) {
-                                rendererCrashed = false
-                                reloadNonce++
-                            }
-                            onNavigate(url)
-                        }
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
-                )
-            }
-        }
-
-        HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.1f))
-
-        if (rendererCrashed) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = DexBlue,
-                    modifier = Modifier.size(32.dp),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Renderer browser berhenti sementara",
-                    style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "LiteDeX otomatis melindungi aplikasi agar tidak tertutup. Muat ulang dalam mode ringan atau buka di browser eksternal.",
-                    style = MaterialTheme.typography.labelSmall.copy(color = subtle),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(DexBlue)
-                            .clickable {
-                                useSoftwareLayer = true
-                                rendererCrashed = false
-                                reloadNonce++
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = "Muat Ulang (Ringan)",
-                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(fg.copy(alpha = 0.09f))
-                            .clickable { DeviceIntegration.openExternalUrl(context, currentUrl) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = "Browser HP",
-                            style = MaterialTheme.typography.labelSmall.copy(color = fg, fontWeight = FontWeight.SemiBold),
-                        )
-                    }
-                }
-            }
-        } else {
-            androidx.compose.runtime.key(reloadNonce, useSoftwareLayer) {
-                AndroidView(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            if (useSoftwareLayer) {
-                                setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
-                            }
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
-                            }
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            applyDesktopMode(this, desktopMode)
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: android.webkit.WebResourceRequest?,
-                                ): Boolean {
-                                    val uri = request?.url ?: return false
-                                    return if (uri.scheme == "http" || uri.scheme == "https") {
-                                        false // keep inside the floating DeX window
-                                    } else {
-                                        true
-                                    }
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    if (!url.isNullOrBlank()) {
-                                        addressInput = url
-                                    }
-                                }
-
-                                override fun onRenderProcessGone(
-                                    view: WebView?,
-                                    detail: android.webkit.RenderProcessGoneDetail?,
-                                ): Boolean {
-                                    // Prevent Android from killing the entire LiteDeX process when Chromium crashes
-                                    destroySafely(view)
-                                    webViewRef = null
-                                    useSoftwareLayer = true
-                                    rendererCrashed = true
-                                    return true
-                                }
-                            }
-                            loadUrl(currentUrl)
-                            webViewRef = this
-                        }
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserIconBtn(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color,
-    testTag: String? = null,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .let { if (testTag != null) it.testTag(testTag) else it },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint.copy(alpha = 0.78f), modifier = Modifier.size(14.dp))
-    }
-}
-
-// ---- 5. SAMSUNG DEVICE CARE DeX DASHBOARD (Two-Column Ring Score!) ----
+// ---- 4. SAMSUNG DEVICE CARE DeX DASHBOARD (Two-Column Ring Score!) ----
 
 @Composable
 fun MonitorWindowContent(
@@ -763,6 +392,7 @@ fun SettingsWindowContent(
     onClearRecentApps: () -> Unit,
     onCloseAllApps: () -> Unit,
     onToggleFreeform: (Boolean) -> Unit,
+    onTogglePcMode: (Boolean) -> Unit,
     onSetFreeformPreset: (FreeformWindowPreset) -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
     onTogglePersistentTaskbar: (Boolean) -> Unit,
@@ -1095,10 +725,11 @@ fun SettingsWindowContent(
                 }
                 2 -> {
                     item {
-                        SettingsSectionTitle("Dua Layanan Aksesibilitas Terpisah (Setelan HP)")
+                        SettingsSectionTitle("Tiga Layanan Aksesibilitas Terpisah (Setelan HP)")
                         Spacer(modifier = Modifier.height(6.dp))
                         val taskbarA11yOn = uiState.accessibilityServiceEnabled
                         val freeformA11yOn = uiState.freeformServiceEnabled
+                        val pcModeA11yOn = uiState.pcModeServiceEnabled
                         OneUiSettingsGroup {
                             // 1. Separate toggle status: LiteDeX Taskbar
                             Row(
@@ -1166,6 +797,42 @@ fun SettingsWindowContent(
                                     text = if (freeformA11yOn) "ON" else "OFF",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = if (freeformA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                    ),
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            // 3. Separate toggle status: LiteDeX Mode PC
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                                    .testTag("settings_a11y_pc_mode_service"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Layers,
+                                    contentDescription = null,
+                                    tint = if (pcModeA11yOn) DexEmerald else Color(0xFFFFA53B),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "LiteDeX Mode PC",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = if (pcModeA11yOn) "Aktif • Bilah judul jendela DeX PC di atas aplikasi" else "Nonaktif • Toggle ON/OFF terpisah di Aksesibilitas HP",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
+                                    )
+                                }
+                                Text(
+                                    text = if (pcModeA11yOn) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (pcModeA11yOn) DexEmerald else Color(0xFFFFA53B),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                     ),
@@ -1268,6 +935,14 @@ fun SettingsWindowContent(
                                 onCheckedChange = onToggleFreeform,
                             )
                             HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            OneUiSwitchRow(
+                                title = "Mode PC (Bilah Jendela Multi-Window)",
+                                subtitle = "Tampilkan bilah judul jendela DeX Multi-Window di atas aplikasi yang dibuka",
+                                checked = uiState.pcModeEnabled,
+                                testTag = "settings_pc_mode_toggle",
+                                onCheckedChange = onTogglePcMode,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1284,7 +959,7 @@ fun SettingsWindowContent(
                                         style = MaterialTheme.typography.titleSmall.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
                                     )
                                     Text(
-                                        text = "Nyalakan \"LiteDeX Taskbar\" & \"LiteDeX Freeform Windows\"",
+                                        text = "Nyalakan Taskbar, Freeform Windows & Mode PC",
                                         style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.8.sp),
                                     )
                                 }

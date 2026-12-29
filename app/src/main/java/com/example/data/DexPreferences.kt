@@ -118,6 +118,12 @@ class DexPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_FREEFORM_ENABLED, enabled).apply()
     }
 
+    fun loadPcModeEnabled(): Boolean = prefs.getBoolean(KEY_PC_MODE, true)
+
+    fun savePcModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PC_MODE, enabled).apply()
+    }
+
     fun loadFreeformPreset(): FreeformWindowPreset {
         val id = prefs.getString(KEY_FREEFORM_PRESET, FreeformWindowPreset.FLOATING_MEDIUM.id)
         return FreeformWindowPreset.entries.firstOrNull { it.id == id }
@@ -128,10 +134,15 @@ class DexPreferences(context: Context) {
         prefs.edit().putString(KEY_FREEFORM_PRESET, preset.id).apply()
     }
 
-    fun loadBrowserDesktopMode(): Boolean = prefs.getBoolean(KEY_BROWSER_DESKTOP_MODE, true)
+    fun loadCollapsedPillX(): Int = prefs.getInt(KEY_COLLAPSED_PILL_X, -1)
 
-    fun saveBrowserDesktopMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BROWSER_DESKTOP_MODE, enabled).apply()
+    fun loadCollapsedPillY(): Int = prefs.getInt(KEY_COLLAPSED_PILL_Y, -1)
+
+    fun saveCollapsedPillPos(x: Int, y: Int) {
+        prefs.edit()
+            .putInt(KEY_COLLAPSED_PILL_X, x)
+            .putInt(KEY_COLLAPSED_PILL_Y, y)
+            .apply()
     }
 
     fun loadPinnedDesktopKeys(): List<String> {
@@ -147,7 +158,6 @@ class DexPreferences(context: Context) {
         val defaults = listOf(
             BuiltInAppId.FILES.id,
             BuiltInAppId.NOTES.id,
-            BuiltInAppId.BROWSER.id,
             BuiltInAppId.CALCULATOR.id,
             BuiltInAppId.MONITOR.id,
             BuiltInAppId.SETTINGS.id,
@@ -254,8 +264,10 @@ class DexPreferences(context: Context) {
         private const val KEY_SHOW_DOCK = "show_dock"
         private const val KEY_SHOW_LABELS = "show_labels"
         private const val KEY_FREEFORM_ENABLED = "freeform_enabled"
+        private const val KEY_PC_MODE = "pc_mode_enabled"
         private const val KEY_FREEFORM_PRESET = "freeform_preset"
-        private const val KEY_BROWSER_DESKTOP_MODE = "browser_desktop_mode"
+        private const val KEY_COLLAPSED_PILL_X = "collapsed_pill_x"
+        private const val KEY_COLLAPSED_PILL_Y = "collapsed_pill_y"
         private const val KEY_PINNED_DESKTOP = "pinned_desktop_v2"
         private const val KEY_PINNED_DOCK = "pinned_dock"
         private const val KEY_NOTES = "dex_notes"

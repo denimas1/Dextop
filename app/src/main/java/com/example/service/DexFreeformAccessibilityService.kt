@@ -20,8 +20,6 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.example.MainActivity
-import com.example.data.DesktopWebAppCatalog
 import com.example.data.DeviceIntegration
 import com.example.data.DexPreferences
 import com.example.data.FreeformWindowPreset
@@ -397,22 +395,6 @@ class DexFreeformAccessibilityService : AccessibilityService() {
                     performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
                 }
             })
-
-            val webEntry = activePkg?.let { DesktopWebAppCatalog.findByPackage(it) }
-            if (webEntry != null) {
-                addView(makeActionRow("Buka ${webEntry.label} (Mode Web PC)", accent, Color.argb(42, 76, 163, 255)) {
-                    dismissPopup()
-                    val intent = Intent(this@DexFreeformAccessibilityService, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_URL, webEntry.desktopUrl)
-                        putExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_TITLE, "${webEntry.label} — DeX PC")
-                    }
-                    try {
-                        startActivity(intent)
-                    } catch (_: Exception) {
-                    }
-                })
-            }
 
             addView(makeActionRow("Hapus Semua Aplikasi", Color.rgb(255, 112, 112), Color.argb(38, 255, 92, 92)) {
                 dismissPopup()

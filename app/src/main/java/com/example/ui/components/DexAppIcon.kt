@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BuiltInAppId
 import com.example.data.InstalledApp
-import com.example.ui.theme.IconBrowser
 import com.example.ui.theme.IconCalc
 import com.example.ui.theme.IconFiles
 import com.example.ui.theme.IconMonitor
@@ -54,7 +52,6 @@ fun builtInAppIcon(id: BuiltInAppId): ImageVector = when (id) {
     BuiltInAppId.FILES -> Icons.Rounded.Folder
     BuiltInAppId.NOTES -> Icons.Rounded.Description
     BuiltInAppId.CALCULATOR -> Icons.Rounded.Calculate
-    BuiltInAppId.BROWSER -> Icons.Rounded.Language
     BuiltInAppId.MONITOR -> Icons.Rounded.Memory
     BuiltInAppId.SETTINGS -> Icons.Rounded.Settings
 }
@@ -63,7 +60,6 @@ fun builtInAppGradient(id: BuiltInAppId): List<Color> = when (id) {
     BuiltInAppId.FILES -> listOf(Color(0xFFFFD066), IconFiles)
     BuiltInAppId.NOTES -> listOf(Color(0xFFFF726F), IconNotes)
     BuiltInAppId.CALCULATOR -> listOf(Color(0xFF71DA78), IconCalc)
-    BuiltInAppId.BROWSER -> listOf(Color(0xFF5CA8FF), IconBrowser)
     BuiltInAppId.MONITOR -> listOf(Color(0xFF3CE0CF), IconMonitor)
     BuiltInAppId.SETTINGS -> listOf(Color(0xFF7A8BA3), IconSettings)
 }

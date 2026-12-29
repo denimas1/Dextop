@@ -116,7 +116,7 @@ fun DexWindowFrame(
     val wDp = with(density) { rawWPx.toDp() }
     val hDp = with(density) { rawHPx.toDp() }
 
-    val shape = RoundedCornerShape(if (effectiveMaximized) 0.dp else 13.dp)
+    val shape = RoundedCornerShape(if (effectiveMaximized) 0.dp else 12.dp)
     val headerBg = if (darkMode) DexDarkWindowHeader else DexLightWindowHeader
     val bodyBg = if (darkMode) DexDarkWindowBody else DexLightWindowBody
     val fgColor = if (darkMode) DexDarkText else DexLightText
@@ -157,11 +157,11 @@ fun DexWindowFrame(
             .testTag("dex_window_${window.appId.id}"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Razor-sharp 32dp Samsung DeX Titlebar (Exact Reference 1 & 2 layout!)
+            // Clean 30dp Samsung DeX Multi-Window Titlebar matching reference images
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(32.dp)
+                    .height(30.dp)
                     .background(headerBg)
                     .pointerInput(window.appId, effectiveMaximized) {
                         if (!effectiveMaximized) {
@@ -204,7 +204,7 @@ fun DexWindowFrame(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = fgColor.copy(alpha = 0.9f),
+                        color = fgColor.copy(alpha = 0.90f),
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

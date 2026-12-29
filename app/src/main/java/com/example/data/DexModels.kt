@@ -36,7 +36,6 @@ enum class BuiltInAppId(
     FILES("dex_files", "File Saya", "Penyimpanan & folder", isSystemTool = true),
     NOTES("dex_notes", "Catatan", "Editor teks cepat", isSystemTool = false),
     CALCULATOR("dex_calc", "Kalkulator", "Hitung cepat", isSystemTool = false),
-    BROWSER("dex_browser", "Browser", "Web & pencarian", isSystemTool = false),
     MONITOR("dex_monitor", "Performa", "RAM & Oppo A3s", isSystemTool = true),
     SETTINGS("dex_settings", "Pengaturan", "Tema & launcher", isSystemTool = true),
 }
@@ -130,6 +129,8 @@ data class DexUiState(
     val persistentTaskbarEnabled: Boolean = true,
     val accessibilityServiceEnabled: Boolean = false,
     val freeformServiceEnabled: Boolean = false,
+    val pcModeServiceEnabled: Boolean = false,
+    val pcModeEnabled: Boolean = true,
     val overlayPermissionGranted: Boolean = false,
     val storageTreeLabel: String? = null,
     val freeformEnabled: Boolean = true,
@@ -148,7 +149,6 @@ data class DexUiState(
     val pinnedDockKeys: List<String> = listOf(
         BuiltInAppId.FILES.id,
         BuiltInAppId.NOTES.id,
-        BuiltInAppId.BROWSER.id,
         BuiltInAppId.CALCULATOR.id,
         BuiltInAppId.MONITOR.id,
         BuiltInAppId.SETTINGS.id,
@@ -159,66 +159,7 @@ data class DexUiState(
     val selectedNoteId: String? = null,
     val systemStatus: SystemStatus = SystemStatus(),
     val toastMessage: String? = null,
-    val browserUrl: String = "https://www.google.com",
-    val browserDesktopMode: Boolean = true,
     val pendingLaunchApp: InstalledApp? = null,
     val isDefaultLauncher: Boolean = false,
 )
-
-object DesktopWebAppCatalog {
-    data class WebAppEntry(val label: String, val desktopUrl: String, val mobileUrl: String = desktopUrl)
-
-    private val packageMap: Map<String, WebAppEntry> = mapOf(
-        "com.google.android.youtube" to WebAppEntry("YouTube", "https://www.youtube.com", "https://m.youtube.com"),
-        "com.google.android.apps.youtube.music" to WebAppEntry("YouTube Music", "https://music.youtube.com"),
-        "com.whatsapp" to WebAppEntry("WhatsApp", "https://web.whatsapp.com"),
-        "com.whatsapp.w4b" to WebAppEntry("WhatsApp Business", "https://web.whatsapp.com"),
-        "com.instagram.android" to WebAppEntry("Instagram", "https://www.instagram.com"),
-        "com.facebook.katana" to WebAppEntry("Facebook", "https://www.facebook.com", "https://m.facebook.com"),
-        "com.facebook.lite" to WebAppEntry("Facebook", "https://www.facebook.com", "https://m.facebook.com"),
-        "com.zhiliaoapp.musically" to WebAppEntry("TikTok", "https://www.tiktok.com"),
-        "com.ss.android.ugc.trill" to WebAppEntry("TikTok", "https://www.tiktok.com"),
-        "com.twitter.android" to WebAppEntry("X", "https://x.com"),
-        "org.telegram.messenger" to WebAppEntry("Telegram", "https://web.telegram.org"),
-        "com.spotify.music" to WebAppEntry("Spotify", "https://open.spotify.com"),
-        "com.google.android.apps.maps" to WebAppEntry("Google Maps", "https://maps.google.com"),
-        "com.google.android.gm" to WebAppEntry("Gmail", "https://mail.google.com"),
-        "com.google.android.apps.docs" to WebAppEntry("Google Drive", "https://drive.google.com"),
-        "com.google.android.apps.docs.editors.docs" to WebAppEntry("Google Docs", "https://docs.google.com"),
-        "com.netflix.mediaclient" to WebAppEntry("Netflix", "https://www.netflix.com"),
-        "com.android.chrome" to WebAppEntry("Google", "https://www.google.com"),
-        "com.google.android.googlequicksearchbox" to WebAppEntry("Google", "https://www.google.com"),
-        "com.reddit.frontpage" to WebAppEntry("Reddit", "https://www.reddit.com"),
-        "com.github.android" to WebAppEntry("GitHub", "https://github.com"),
-        "com.linkedin.android" to WebAppEntry("LinkedIn", "https://www.linkedin.com"),
-        "com.pinterest" to WebAppEntry("Pinterest", "https://www.pinterest.com"),
-        "com.shopee.id" to WebAppEntry("Shopee", "https://shopee.co.id"),
-        "com.tokopedia.tkpd" to WebAppEntry("Tokopedia", "https://www.tokopedia.com"),
-        "org.wikipedia" to WebAppEntry("Wikipedia", "https://id.wikipedia.org"),
-    )
-
-    fun findByPackage(packageName: String): WebAppEntry? = packageMap[packageName]
-
-    fun findForApp(app: InstalledApp): WebAppEntry? {
-        packageMap[app.packageName]?.let { return it }
-        val lower = app.label.lowercase()
-        return when {
-            "youtube" in lower && "music" in lower -> packageMap["com.google.android.apps.youtube.music"]
-            "youtube" in lower -> packageMap["com.google.android.youtube"]
-            "whatsapp" in lower -> packageMap["com.whatsapp"]
-            "instagram" in lower -> packageMap["com.instagram.android"]
-            "facebook" in lower -> packageMap["com.facebook.katana"]
-            "tiktok" in lower -> packageMap["com.zhiliaoapp.musically"]
-            "telegram" in lower -> packageMap["org.telegram.messenger"]
-            "spotify" in lower -> packageMap["com.spotify.music"]
-            "maps" in lower -> packageMap["com.google.android.apps.maps"]
-            "gmail" in lower -> packageMap["com.google.android.gm"]
-            "wikipedia" in lower -> packageMap["org.wikipedia"]
-            "shopee" in lower -> packageMap["com.shopee.id"]
-            "tokopedia" in lower -> packageMap["com.tokopedia.tkpd"]
-            "chrome" in lower -> packageMap["com.android.chrome"]
-            else -> null
-        }
-    }
-}
 

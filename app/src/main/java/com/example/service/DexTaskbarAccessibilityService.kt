@@ -33,7 +33,6 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.example.MainActivity
 import com.example.data.BuiltInAppId
-import com.example.data.DesktopWebAppCatalog
 import com.example.data.DeviceIntegration
 import com.example.data.DexPreferences
 import com.example.data.FreeformWindowPreset
@@ -284,15 +283,24 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             if (!isViewHealthy(collapsedPillView) || forceRebuild || lastDarkMode != dark) {
                 removeViewSafely(collapsedPillView)
                 collapsedPillView = null
-                val pill = buildCollapsedPill(tint, dark)
+                val dm = resources.displayMetrics
+                val estW = dp(76)
+                val estH = dp(34)
+                val maxX = (dm.widthPixels - estW).coerceAtLeast(0)
+                val maxY = (dm.heightPixels - estH).coerceAtLeast(0)
+                val savedX = prefs.loadCollapsedPillX()
+                val savedY = prefs.loadCollapsedPillY()
+                val initialX = if (savedX >= 0) savedX.coerceIn(0, maxX) else (maxX - dp(10)).coerceAtLeast(0)
+                val initialY = if (savedY >= 0) savedY.coerceIn(0, maxY) else (maxY - dp(10)).coerceAtLeast(0)
                 val params = createOverlayParams(
                     width = WindowManager.LayoutParams.WRAP_CONTENT,
                     height = WindowManager.LayoutParams.WRAP_CONTENT,
-                    gravity = Gravity.BOTTOM or Gravity.END,
+                    gravity = Gravity.TOP or Gravity.START,
                 ).apply {
-                    x = dp(10)
-                    y = dp(10)
+                    x = initialX
+                    y = initialY
                 }
+                val pill = buildCollapsedPill(tint, dark, params)
                 try {
                     wm.addView(pill, params)
                     collapsedPillView = pill
@@ -386,16 +394,16 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun buildCollapsedPill(tint: Int, dark: Boolean): LinearLayout {
+    private fun buildCollapsedPill(
+        tint: Int,
+        dark: Boolean,
+        params: WindowManager.LayoutParams,
+    ): LinearLayout {
         val fg = getForegroundArgb(dark)
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            setOnClickListener {
-                isCollapsed = false
-                syncOverlayState(forceRebuild = true)
-            }
+            setPadding(dp(11), dp(7), dp(11), dp(7))
         }
         val grid = ImageView(this).apply {
             setImageDrawable(DexOverlayIcons.glyph(DexOverlayIcons.Glyph.APPS_GRID, fg))
@@ -412,6 +420,63 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         pill.addView(grid)
         pill.addView(label)
         styleCollapsedPill(pill, tint, dark)
+
+        // Freely draggable "DeX" pill anywhere on screen; plain tap expands the taskbar
+        val dragThreshold = dp(6)
+        var startX = 0
+        var startY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var moved = false
+        pill.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = params.x
+                    startY = params.y
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (ev.rawX - downRawX).toInt()
+                    val dy = (ev.rawY - downRawY).toInt()
+                    if (!moved && (kotlin.math.abs(dx) > dragThreshold || kotlin.math.abs(dy) > dragThreshold)) {
+                        moved = true
+                    }
+                    if (moved) {
+                        val dm = resources.displayMetrics
+                        val viewW = v.width.takeIf { it > 0 } ?: dp(72)
+                        val viewH = v.height.takeIf { it > 0 } ?: dp(32)
+                        params.x = (startX + dx).coerceIn(0, (dm.widthPixels - viewW).coerceAtLeast(0))
+                        params.y = (startY + dy).coerceIn(0, (dm.heightPixels - viewH).coerceAtLeast(0))
+                        try {
+                            windowManager?.updateViewLayout(v, params)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        DexPreferences(this@DexTaskbarAccessibilityService)
+                            .saveCollapsedPillPos(params.x, params.y)
+                    } else {
+                        isCollapsed = false
+                        syncOverlayState(forceRebuild = true)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        DexPreferences(this@DexTaskbarAccessibilityService)
+                            .saveCollapsedPillPos(params.x, params.y)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
         return pill
     }
 
@@ -632,7 +697,7 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         val pinnedBuiltIns = prefs.loadPinnedDockKeys()
             .mapNotNull { builtInMap[it] }
             .ifEmpty {
-                listOf(BuiltInAppId.FILES, BuiltInAppId.BROWSER, BuiltInAppId.NOTES, BuiltInAppId.SETTINGS)
+                listOf(BuiltInAppId.FILES, BuiltInAppId.NOTES, BuiltInAppId.CALCULATOR, BuiltInAppId.SETTINGS)
             }
             .take(maxPinned)
 
@@ -1649,15 +1714,6 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
                 }
             })
 
-            // PC-Mode Floating Web Window shortcut if foreground app has a web version
-            val webEntry = activePkg?.let { DesktopWebAppCatalog.findByPackage(it) }
-            if (webEntry != null) {
-                addView(makePopupActionRow("Buka ${webEntry.label} (Mode Web PC)", accent, Color.argb(42, 76, 163, 255)) {
-                    dismissFreeformPopup()
-                    openPcUrlInLiteDex(webEntry.desktopUrl, "${webEntry.label} — DeX PC")
-                })
-            }
-
             // Hapus Semua Aplikasi (clears taskbar history, LiteDeX windows, & opens Recents)
             addView(makePopupActionRow("Hapus Semua Aplikasi", Color.rgb(255, 112, 112), Color.argb(38, 255, 92, 92)) {
                 dismissFreeformPopup()
@@ -1712,18 +1768,6 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
             }
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(launchIntent)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun openPcUrlInLiteDex(url: String, title: String) {
-        try {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(EXTRA_OPEN_PC_URL, url)
-                putExtra(EXTRA_OPEN_PC_TITLE, title)
-            }
-            startActivity(intent)
         } catch (_: Exception) {
         }
     }
@@ -1862,8 +1906,6 @@ class DexTaskbarAccessibilityService : AccessibilityService() {
         const val EXTRA_OPEN_QUICK_SETTINGS = "litedex_open_quick_settings"
         const val EXTRA_OPEN_BUILTIN_ID = "litedex_open_builtin_id"
         const val EXTRA_CLOSE_ALL_WINDOWS = "litedex_close_all_windows"
-        const val EXTRA_OPEN_PC_URL = "litedex_open_pc_url"
-        const val EXTRA_OPEN_PC_TITLE = "litedex_open_pc_title"
 
         private const val ACTION_HOME = "home"
         private const val ACTION_DRAWER = "drawer"

@@ -4,7 +4,6 @@
     <string name="shortcut_my_files">File Saya</string>
     <string name="shortcut_notes">Catatan</string>
     <string name="shortcut_calculator">Kalkulator</string>
-    <string name="shortcut_browser">Browser</string>
     <string name="shortcut_monitor">Performa</string>
     <string name="shortcut_settings">Pengaturan</string>
     <string name="tab_personal">Personal</string>
@@ -28,5 +27,7 @@
     <string name="accessibility_service_label">LiteDeX Taskbar</string>
     <string name="accessibility_service_description">Menampilkan taskbar mengambang LiteDeX di atas aplikasi lain dengan tombol Beranda Desktop, Kembali, Terbaru, dan Control Center tanpa membaca isi layar Anda.</string>
     <string name="freeform_accessibility_label">LiteDeX Freeform Windows</string>
-    <string name="freeform_accessibility_description">Menampilkan tombol mengambang Freeform Windows terpisah di atas aplikasi lain untuk membuka mode Mini, Kiri, Kanan, Sedang, Split-Screen, dan Mode Web PC tanpa membaca isi layar Anda.</string>
+    <string name="freeform_accessibility_description">Menampilkan tombol mengambang Freeform Windows terpisah di atas aplikasi lain untuk membuka mode Mini, Kiri, Kanan, Sedang, dan Split-Screen tanpa membaca isi layar Anda.</string>
+    <string name="pc_mode_accessibility_label">LiteDeX Mode PC</string>
+    <string name="pc_mode_accessibility_description">Menambahkan bilah judul jendela Samsung DeX Multi-Window mengambang (perkecil, layar belah, dan tutup) di bagian atas aplikasi yang dibuka tanpa membaca isi layar Anda.</string>
 </resources>

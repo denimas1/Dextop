@@ -339,7 +339,6 @@ object DexOverlayIcons {
                 BuiltInAppId.FILES -> Color.parseColor("#FFD066") to Color.parseColor("#FFB53B")
                 BuiltInAppId.NOTES -> Color.parseColor("#FF726F") to Color.parseColor("#E74C4C")
                 BuiltInAppId.CALCULATOR -> Color.parseColor("#71DA78") to Color.parseColor("#4CAF50")
-                BuiltInAppId.BROWSER -> Color.parseColor("#5CA8FF") to Color.parseColor("#2E86FF")
                 BuiltInAppId.MONITOR -> Color.parseColor("#3CE0CF") to Color.parseColor("#00B8A9")
                 BuiltInAppId.SETTINGS -> Color.parseColor("#7A8BA3") to Color.parseColor("#5D6B82")
             }
@@ -385,12 +384,6 @@ object DexOverlayIcons {
                     canvas.drawLine(cx - s * 0.12f, cy + s * 0.10f, cx - s * 0.04f, cy + s * 0.10f, iconStroke)
                     canvas.drawLine(cx + s * 0.04f, cy + s * 0.07f, cx + s * 0.12f, cy + s * 0.13f, iconStroke)
                     canvas.drawLine(cx + s * 0.12f, cy + s * 0.07f, cx + s * 0.04f, cy + s * 0.13f, iconStroke)
-                }
-                BuiltInAppId.BROWSER -> {
-                    val r = s * 0.25f
-                    canvas.drawCircle(cx, cy, r, iconStroke)
-                    canvas.drawOval(RectF(cx - r * 0.48f, cy - r, cx + r * 0.48f, cy + r), iconStroke)
-                    canvas.drawLine(cx - r, cy, cx + r, cy, iconStroke)
                 }
                 BuiltInAppId.MONITOR -> {
                     val chip = RectF(cx - s * 0.18f, cy - s * 0.18f, cx + s * 0.18f, cy + s * 0.18f)

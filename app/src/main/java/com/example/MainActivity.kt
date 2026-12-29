@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import com.example.data.OrientationMode
 import com.example.service.DexFreeformAccessibilityService
+import com.example.service.DexPcModeAccessibilityService
 import com.example.service.DexTaskbarAccessibilityService
 import com.example.ui.DexLauncherScreen
 import com.example.ui.DexViewModel
@@ -85,13 +86,6 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_CLOSE_ALL_WINDOWS)
             viewModel.closeAllWindows()
         }
-        val pcUrl = intent.getStringExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_URL)
-        if (!pcUrl.isNullOrBlank()) {
-            val pcTitle = intent.getStringExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_TITLE) ?: "DeX Browser — Mode PC"
-            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_URL)
-            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_PC_TITLE)
-            viewModel.openUrlInDexBrowser(pcUrl, pcTitle)
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -109,6 +103,7 @@ class MainActivity : ComponentActivity() {
         applyImmersiveDesktopBars()
         DexTaskbarAccessibilityService.setLiteDexForeground(this, true)
         DexFreeformAccessibilityService.setLiteDexForeground(true)
+        DexPcModeAccessibilityService.setLiteDexForeground(true)
         viewModel.refreshSystemStatusNow()
         if (hasPausedOnce) {
             viewModel.refreshInstalledAppsIfChanged()
@@ -120,6 +115,7 @@ class MainActivity : ComponentActivity() {
         hasPausedOnce = true
         DexTaskbarAccessibilityService.setLiteDexForeground(this, false)
         DexFreeformAccessibilityService.setLiteDexForeground(false)
+        DexPcModeAccessibilityService.setLiteDexForeground(false)
     }
 
     private fun applyOrientationMode(mode: OrientationMode) {
