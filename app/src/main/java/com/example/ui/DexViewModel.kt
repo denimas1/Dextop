@@ -14,7 +14,10 @@ import com.example.data.DrawerStyle
 import com.example.data.FreeformWindowPreset
 import com.example.data.InstalledApp
 import com.example.data.OrientationMode
+import android.net.Uri
 import com.example.data.WallpaperPreset
+import com.example.data.WallpaperSourceType
+import com.example.service.DexTaskbarAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,14 +35,21 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         DexUiState(
             wallpaper = prefs.loadWallpaper(),
+            wallpaperSourceType = prefs.loadWallpaperSourceType(),
+            customWallpaperPath = prefs.loadCustomWallpaperPath(),
+            customWallpaperColorArgb = prefs.loadCustomWallpaperColorArgb(),
             darkMode = prefs.loadDarkMode(),
             ramSaverMode = prefs.loadRamSaverMode(),
             orientationMode = prefs.loadOrientationMode(),
             drawerStyle = prefs.loadDrawerStyle(),
             showDock = prefs.loadShowDock(),
             showDesktopLabels = prefs.loadShowDesktopLabels(),
+            keepAliveInBackground = prefs.loadKeepAliveInBackground(),
+            persistentTaskbarEnabled = prefs.loadPersistentTaskbarEnabled(),
+            accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
             freeformEnabled = prefs.loadFreeformEnabled(),
             freeformPreset = prefs.loadFreeformPreset(),
+            browserDesktopMode = prefs.loadBrowserDesktopMode(),
             freeformSupport = DeviceIntegration.getFreeformSupportInfo(context),
             pinnedDesktopKeys = prefs.loadPinnedDesktopKeys(),
             pinnedDockKeys = prefs.loadPinnedDockKeys(),
@@ -138,6 +148,7 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     systemStatus = status,
                     freeformSupport = freeform,
+                    accessibilityServiceEnabled = DeviceIntegration.isAccessibilityServiceEnabled(context),
                     isDefaultLauncher = DeviceIntegration.isDefaultLauncher(context),
                 )
             }
@@ -221,6 +232,10 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         return when {
             state.isLocked -> true
+            state.pendingLaunchApp != null -> {
+                dismissPendingLaunch()
+                true
+            }
             state.isQuickSettingsOpen -> {
                 toggleQuickSettings(false)
                 true
@@ -280,30 +295,66 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
                 FreeformWindowPreset.FULLSCREEN
             }
             val freeformInfo = DeviceIntegration.getFreeformSupportInfo(context)
-            val updatedRecents = (listOf(app.uniqueKey) + state.recentExternalKeys.filterNot { it == app.uniqueKey }).take(4)
 
-            _uiState.update {
-                it.copy(
-                    isDrawerOpen = false,
-                    isQuickSettingsOpen = false,
-                    freeformSupport = freeformInfo,
-                    recentExternalKeys = updatedRecents,
-                )
+            // If user wants floating Freeform mode (default tap) but OS hasn't enabled Freeform,
+            // show an honest DeX popup offering a real floating PC-mode web window, fullscreen native launch,
+            // or Developer Options instead of silently flashing a hidden toast behind fullscreen YouTube.
+            if (overridePreset == null && effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
+                _uiState.update {
+                    it.copy(
+                        isDrawerOpen = false,
+                        isQuickSettingsOpen = false,
+                        freeformSupport = freeformInfo,
+                        pendingLaunchApp = app,
+                    )
+                }
+                return
             }
 
-            val launched = DeviceIntegration.launchInstalledApp(
-                context = context,
-                app = app,
-                preset = effectivePreset,
-                cascadeIndex = freeformCascadeCounter++,
+            performExternalLaunch(app, effectivePreset, freeformInfo)
+        }
+    }
+
+    fun confirmLaunchExternalFullscreen(app: InstalledApp) {
+        val info = DeviceIntegration.getFreeformSupportInfo(context)
+        _uiState.update { it.copy(pendingLaunchApp = null) }
+        performExternalLaunch(app, FreeformWindowPreset.FULLSCREEN, info)
+    }
+
+    fun dismissPendingLaunch() {
+        _uiState.update { it.copy(pendingLaunchApp = null) }
+    }
+
+    private fun performExternalLaunch(
+        app: InstalledApp,
+        effectivePreset: FreeformWindowPreset,
+        freeformInfo: com.example.data.FreeformSupportInfo,
+    ) {
+        val state = _uiState.value
+        val updatedRecents = (listOf(app.uniqueKey) + state.recentExternalKeys.filterNot { it == app.uniqueKey }).take(4)
+
+        _uiState.update {
+            it.copy(
+                isDrawerOpen = false,
+                isQuickSettingsOpen = false,
+                pendingLaunchApp = null,
+                freeformSupport = freeformInfo,
+                recentExternalKeys = updatedRecents,
             )
-            if (!launched) {
-                showToast("Tidak dapat membuka ${app.label}")
-            } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
-                showToast("Aktifkan Freeform di Opsi Pengembang agar ${app.label} mengambang")
-            } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN) {
-                showToast("Membuka ${app.label} (${effectivePreset.shortLabel})")
-            }
+        }
+
+        val launched = DeviceIntegration.launchInstalledApp(
+            context = context,
+            app = app,
+            preset = effectivePreset,
+            cascadeIndex = freeformCascadeCounter++,
+        )
+        if (!launched) {
+            showToast("Tidak dapat membuka ${app.label}")
+        } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN && !freeformInfo.isReady) {
+            showToast("Aktifkan Freeform di Opsi Pengembang agar ${app.label} mengambang")
+        } else if (effectivePreset != FreeformWindowPreset.FULLSCREEN) {
+            showToast("Membuka ${app.label} (${effectivePreset.shortLabel})")
         }
     }
 
@@ -551,17 +602,200 @@ class DexViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(browserUrl = normalized) }
     }
 
+    fun toggleBrowserDesktopMode(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.browserDesktopMode
+        prefs.saveBrowserDesktopMode(target)
+        _uiState.update { state ->
+            val adjustedUrl = when {
+                target && state.browserUrl.startsWith("https://m.youtube.com") ->
+                    state.browserUrl.replaceFirst("https://m.youtube.com", "https://www.youtube.com")
+                !target && state.browserUrl.startsWith("https://www.youtube.com") ->
+                    state.browserUrl.replaceFirst("https://www.youtube.com", "https://m.youtube.com")
+                target && state.browserUrl.startsWith("https://m.facebook.com") ->
+                    state.browserUrl.replaceFirst("https://m.facebook.com", "https://www.facebook.com")
+                !target && state.browserUrl.startsWith("https://www.facebook.com") ->
+                    state.browserUrl.replaceFirst("https://www.facebook.com", "https://m.facebook.com")
+                else -> state.browserUrl
+            }
+            state.copy(
+                browserDesktopMode = target,
+                browserUrl = adjustedUrl,
+                toastMessage = if (target) "Browser: Mode PC (Desktop) aktif" else "Browser: Mode Seluler aktif",
+            )
+        }
+    }
+
+    fun openUrlInDexBrowser(url: String, windowTitle: String? = null) {
+        val z = nextZIndex++
+        _uiState.update { state ->
+            val existing = state.windows.firstOrNull { it.appId == BuiltInAppId.BROWSER }
+            val resolvedTitle = windowTitle ?: BuiltInAppId.BROWSER.title
+            val updatedWindows = if (existing != null) {
+                state.windows.map {
+                    if (it.appId == BuiltInAppId.BROWSER) {
+                        it.copy(title = resolvedTitle, isMinimized = false, zIndex = z)
+                    } else {
+                        it
+                    }
+                }
+            } else {
+                val newWin = DesktopWindow(
+                    appId = BuiltInAppId.BROWSER,
+                    title = resolvedTitle,
+                    offsetXFraction = 0.14f,
+                    offsetYFraction = 0.05f,
+                    widthFraction = 0.80f,
+                    heightFraction = 0.84f,
+                    isMinimized = false,
+                    isMaximized = false,
+                    zIndex = z,
+                )
+                state.windows + newWin
+            }
+            state.copy(
+                browserUrl = url,
+                windows = updatedWindows,
+                activeWindowId = BuiltInAppId.BROWSER,
+                pendingLaunchApp = null,
+                isDrawerOpen = false,
+                isQuickSettingsOpen = false,
+                isRecentsOpen = false,
+            )
+        }
+    }
+
     // ---- Settings & Quick Controls ----
 
     fun setWallpaper(preset: WallpaperPreset) {
         prefs.saveWallpaper(preset)
-        _uiState.update { it.copy(wallpaper = preset) }
+        prefs.saveWallpaperSourceType(WallpaperSourceType.PRESET)
+        prefs.saveCustomWallpaperColorArgb(null)
+        _uiState.update {
+            it.copy(
+                wallpaper = preset,
+                wallpaperSourceType = WallpaperSourceType.PRESET,
+                customWallpaperColorArgb = null,
+            )
+        }
+        DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+    }
+
+    fun applyCustomImageWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            showToast("Memproses gambar wallpaper...")
+            val result = withContext(Dispatchers.IO) {
+                DeviceIntegration.importCustomImageWallpaper(context, uri)
+            }
+            if (result != null) {
+                val (path, colorArgb) = result
+                prefs.saveWallpaperSourceType(WallpaperSourceType.IMAGE)
+                prefs.saveCustomWallpaperPath(path)
+                prefs.saveCustomWallpaperColorArgb(colorArgb)
+                _uiState.update {
+                    it.copy(
+                        wallpaperSourceType = WallpaperSourceType.IMAGE,
+                        customWallpaperPath = path,
+                        customWallpaperColorArgb = colorArgb,
+                        toastMessage = "Wallpaper gambar diterapkan & warna taskbar disesuaikan",
+                    )
+                }
+                DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+            } else {
+                showToast("Gagal memuat file gambar wallpaper")
+            }
+        }
+    }
+
+    fun applyCustomVideoWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            showToast("Menyiapkan video wallpaper...")
+            val result = withContext(Dispatchers.IO) {
+                DeviceIntegration.importCustomVideoWallpaper(context, uri)
+            }
+            if (result != null) {
+                val (path, colorArgb) = result
+                prefs.saveWallpaperSourceType(WallpaperSourceType.VIDEO)
+                prefs.saveCustomWallpaperPath(path)
+                prefs.saveCustomWallpaperColorArgb(colorArgb)
+                _uiState.update {
+                    it.copy(
+                        wallpaperSourceType = WallpaperSourceType.VIDEO,
+                        customWallpaperPath = path,
+                        customWallpaperColorArgb = colorArgb,
+                        toastMessage = "Video wallpaper aktif (tanpa suara & berulang)",
+                    )
+                }
+                DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+            } else {
+                showToast("Video gagal dimuat (maks. 120 MB)")
+            }
+        }
+    }
+
+    fun resetCustomWallpaper() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DeviceIntegration.clearCustomWallpaperFiles(context)
+            }
+            prefs.saveWallpaperSourceType(WallpaperSourceType.PRESET)
+            prefs.saveCustomWallpaperPath(null)
+            prefs.saveCustomWallpaperColorArgb(null)
+            _uiState.update {
+                it.copy(
+                    wallpaperSourceType = WallpaperSourceType.PRESET,
+                    customWallpaperPath = null,
+                    customWallpaperColorArgb = null,
+                    toastMessage = "Wallpaper dikembalikan ke bawaan",
+                )
+            }
+            DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+        }
+    }
+
+    fun toggleKeepAliveInBackground(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.keepAliveInBackground
+        prefs.saveKeepAliveInBackground(target)
+        _uiState.update {
+            it.copy(
+                keepAliveInBackground = target,
+                toastMessage = if (target) {
+                    "LiteDeX tetap berjalan di latar belakang saat ditutup"
+                } else {
+                    "LiteDeX akan berhenti saat keluar"
+                },
+            )
+        }
+    }
+
+    fun togglePersistentTaskbar(enabled: Boolean? = null) {
+        val target = enabled ?: !_uiState.value.persistentTaskbarEnabled
+        prefs.savePersistentTaskbarEnabled(target)
+        val a11yOn = DeviceIntegration.isAccessibilityServiceEnabled(context)
+        _uiState.update {
+            it.copy(
+                persistentTaskbarEnabled = target,
+                accessibilityServiceEnabled = a11yOn,
+                toastMessage = if (target && !a11yOn) {
+                    "Aktifkan LiteDeX Taskbar di Pengaturan Aksesibilitas"
+                } else if (target) {
+                    "Taskbar mengambang aktif di atas aplikasi lain"
+                } else {
+                    "Taskbar di atas aplikasi lain dinonaktifkan"
+                },
+            )
+        }
+        DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
+    }
+
+    fun openAccessibilitySettings() {
+        DeviceIntegration.openAccessibilitySettings(context)
     }
 
     fun toggleDarkMode(enabled: Boolean? = null) {
         val target = enabled ?: !_uiState.value.darkMode
         prefs.saveDarkMode(target)
         _uiState.update { it.copy(darkMode = target) }
+        DexTaskbarAccessibilityService.refreshOverlayFromApp(context)
     }
 
     fun toggleRamSaverMode(enabled: Boolean? = null) {

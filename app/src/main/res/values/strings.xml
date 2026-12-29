@@ -25,4 +25,6 @@
     <string name="unpin_item">Lepas Sematan</string>
     <string name="app_info">Info Aplikasi</string>
     <string name="unlock_hint">Ketuk atau geser ke atas untuk membuka</string>
+    <string name="accessibility_service_label">LiteDeX Taskbar</string>
+    <string name="accessibility_service_description">Menampilkan taskbar mengambang LiteDeX di atas aplikasi lain dengan tombol Beranda Desktop, Kembali, Terbaru, dan Mode Layar Belah (Desktop) tanpa membaca isi layar Anda.</string>
 </resources>

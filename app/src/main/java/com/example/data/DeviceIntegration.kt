@@ -486,6 +486,182 @@ object DeviceIntegration {
         )
     }
 
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        return try {
+            val expected = "${context.packageName}/com.example.service.DexTaskbarAccessibilityService"
+            val expectedShort = "${context.packageName}/.service.DexTaskbarAccessibilityService"
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            enabledServices.split(':').any {
+                it.equals(expected, ignoreCase = true) || it.equals(expectedShort, ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        openSystemSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    }
+
+    fun computeWallpaperEdgeColorArgb(bitmap: Bitmap): Int {
+        return try {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0) return android.graphics.Color.rgb(88, 90, 98)
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var count = 0L
+            val yStart = (h * 0.68f).toInt().coerceIn(0, h - 1)
+            val stepX = (w / 14).coerceAtLeast(1)
+            val stepY = ((h - yStart) / 6).coerceAtLeast(1)
+            var y = yStart
+            while (y < h) {
+                var x = 0
+                while (x < w) {
+                    val px = bitmap.getPixel(x, y)
+                    rSum += android.graphics.Color.red(px)
+                    gSum += android.graphics.Color.green(px)
+                    bSum += android.graphics.Color.blue(px)
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count == 0L) {
+                android.graphics.Color.rgb(88, 90, 98)
+            } else {
+                android.graphics.Color.rgb(
+                    (rSum / count).toInt().coerceIn(0, 255),
+                    (gSum / count).toInt().coerceIn(0, 255),
+                    (bSum / count).toInt().coerceIn(0, 255),
+                )
+            }
+        } catch (_: Exception) {
+            android.graphics.Color.rgb(88, 90, 98)
+        }
+    }
+
+    fun importCustomImageWallpaper(context: Context, uri: Uri): Pair<String, Int>? {
+        return try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            val original = input.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return null
+            val maxDim = 1600
+            val scaled = if (maxOf(original.width, original.height) > maxDim) {
+                val ratio = maxDim.toFloat() / maxOf(original.width, original.height).toFloat()
+                val nw = (original.width * ratio).toInt().coerceAtLeast(1)
+                val nh = (original.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(original, nw, nh, true).also {
+                    if (it !== original) original.recycle()
+                }
+            } else {
+                original
+            }
+            val colorArgb = computeWallpaperEdgeColorArgb(scaled)
+            val outFile = java.io.File(context.filesDir, "custom_wallpaper.jpg")
+            java.io.FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+            }
+            scaled.recycle()
+            outFile.absolutePath to colorArgb
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+
+    fun importCustomVideoWallpaper(context: Context, uri: Uri): Pair<String, Int>? {
+        return try {
+            val outFile = java.io.File(context.filesDir, "custom_wallpaper.mp4")
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            input.use { ins ->
+                java.io.FileOutputStream(outFile).use { outs ->
+                    val buf = ByteArray(16 * 1024)
+                    var read: Int
+                    var total = 0L
+                    val maxBytes = 120L * 1024L * 1024L // 120 MB safety guard for low-storage phones
+                    while (ins.read(buf).also { read = it } != -1) {
+                        total += read
+                        if (total > maxBytes) {
+                            outs.close()
+                            outFile.delete()
+                            return null
+                        }
+                        outs.write(buf, 0, read)
+                    }
+                }
+            }
+            val colorArgb = try {
+                val retriever = android.media.MediaMetadataRetriever()
+                retriever.setDataSource(outFile.absolutePath)
+                val frame = retriever.getFrameAtTime(0L)
+                retriever.release()
+                if (frame != null) {
+                    val c = computeWallpaperEdgeColorArgb(frame)
+                    frame.recycle()
+                    c
+                } else {
+                    android.graphics.Color.rgb(86, 88, 96)
+                }
+            } catch (_: Exception) {
+                android.graphics.Color.rgb(86, 88, 96)
+            }
+            outFile.absolutePath to colorArgb
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearCustomWallpaperFiles(context: Context) {
+        try {
+            java.io.File(context.filesDir, "custom_wallpaper.jpg").delete()
+            java.io.File(context.filesDir, "custom_wallpaper.mp4").delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun getPresetBaseColorArgb(preset: WallpaperPreset): Int = when (preset) {
+        WallpaperPreset.WARM_SILK -> android.graphics.Color.rgb(104, 102, 108) // smoky warm taupe-slate matching ref!
+        WallpaperPreset.OBSIDIAN -> android.graphics.Color.rgb(31, 36, 48)
+        WallpaperPreset.MIDNIGHT_BLUE -> android.graphics.Color.rgb(24, 49, 83)
+        WallpaperPreset.EMERALD_SILK -> android.graphics.Color.rgb(28, 59, 56)
+        WallpaperPreset.TWILIGHT_SLATE -> android.graphics.Color.rgb(56, 48, 68)
+    }
+
+    fun getTaskbarTintArgb(
+        preset: WallpaperPreset,
+        customColorArgb: Int?,
+        darkMode: Boolean,
+        alpha: Int = 214,
+    ): Int {
+        val base = customColorArgb ?: getPresetBaseColorArgb(preset)
+        val r = android.graphics.Color.red(base)
+        val g = android.graphics.Color.green(base)
+        val b = android.graphics.Color.blue(base)
+        return if (darkMode) {
+            // Softly deepen custom/bright colors so white taskbar icons remain crisp & legible
+            val factor = 0.72f
+            android.graphics.Color.argb(
+                alpha,
+                (r * factor).toInt().coerceIn(22, 130),
+                (g * factor).toInt().coerceIn(22, 130),
+                (b * factor).toInt().coerceIn(24, 135),
+            )
+        } else {
+            // Harmonized light smoky frosted glass tinted by wallpaper
+            android.graphics.Color.argb(
+                alpha,
+                (r * 0.35f + 232 * 0.65f).toInt().coerceIn(195, 245),
+                (g * 0.35f + 234 * 0.65f).toInt().coerceIn(195, 245),
+                (b * 0.35f + 238 * 0.65f).toInt().coerceIn(198, 248),
+            )
+        }
+    }
+
     fun getBuiltInAppEntries(): List<InstalledApp> {
         return BuiltInAppId.entries.map { builtIn ->
             InstalledApp(

@@ -13,7 +13,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Intent
 import com.example.data.OrientationMode
+import com.example.service.DexTaskbarAccessibilityService
 import com.example.ui.DexLauncherScreen
 import com.example.ui.DexViewModel
 
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         applyImmersiveDesktopBars()
+        handleIncomingIntent(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -43,9 +46,26 @@ class MainActivity : ComponentActivity() {
             DexLauncherScreen(
                 viewModel = viewModel,
                 onExitToBackground = {
-                    moveTaskToBack(true)
+                    if (uiState.keepAliveInBackground) {
+                        moveTaskToBack(true)
+                    } else {
+                        finish()
+                    }
                 },
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_DRAWER, false) == true) {
+            intent.removeExtra(DexTaskbarAccessibilityService.EXTRA_OPEN_DRAWER)
+            viewModel.toggleDrawer(true)
         }
     }
 
@@ -59,7 +79,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveDesktopBars()
+        DexTaskbarAccessibilityService.setLiteDexForeground(this, true)
         viewModel.refreshSystemStatusNow()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        DexTaskbarAccessibilityService.setLiteDexForeground(this, false)
     }
 
     private fun applyImmersiveDesktopBars() {

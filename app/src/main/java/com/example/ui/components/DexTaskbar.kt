@@ -80,18 +80,19 @@ fun DexTaskbar(
     onWindowIconClick: (BuiltInAppId) -> Unit,
     onRotateClick: () -> Unit,
     onQuickSettingsClick: () -> Unit,
+    taskbarBgColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
-    // Sleek One UI / Samsung DeX translucent slate bar (Reference 2 & 4 exact tone)
-    val barBg = when {
-        darkMode && ramSaverMode -> Color(0xFA141820)
-        darkMode -> Color(0xDB232833)
+    // Sleek One UI / Samsung DeX translucent bar dynamically tinted by the active wallpaper color
+    val barBg = taskbarBgColor ?: when {
+        darkMode && ramSaverMode -> Color(0xFA42444C)
+        darkMode -> Color(0xD850525C)
         ramSaverMode -> Color(0xF5DDE3EC)
         else -> Color(0xDCE4E9F1)
     }
-    val topHairline = if (darkMode) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+    val topHairline = if (darkMode) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
     val fgColor = if (darkMode) Color(0xFFF3F6FC) else Color(0xFF151922)
-    val subtleColor = fgColor.copy(alpha = 0.80f)
+    val subtleColor = fgColor.copy(alpha = 0.84f)
     val builtInLookup = DeviceIntegration.getBuiltInAppEntries().associateBy { it.builtInId }
     val windowById = windows.associateBy { it.appId }
 

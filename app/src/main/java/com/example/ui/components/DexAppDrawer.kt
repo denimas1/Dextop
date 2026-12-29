@@ -69,6 +69,7 @@ fun DexAppDrawer(
     darkMode: Boolean,
     ramSaverMode: Boolean,
     freeformEnabled: Boolean,
+    freeformReady: Boolean = false,
     isCompactWidth: Boolean,
     onTabChange: (Int) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -80,19 +81,21 @@ fun DexAppDrawer(
     onExitClick: () -> Unit,
     onRamSaverClick: () -> Unit,
     onDismiss: () -> Unit,
+    panelBgColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val isFullscreen = drawerStyle == DrawerStyle.FULLSCREEN
     val panelBg = when {
+        isFullscreen && darkMode -> Color(0xE81C1D21)
+        panelBgColor != null -> panelBgColor
         darkMode && ramSaverMode -> Color(0xF51B202B)
-        darkMode && isFullscreen -> Color(0xE81C1D21)
         darkMode -> DexDarkPanel
         ramSaverMode -> Color(0xF5EEF2F7)
         else -> DexLightPanel
     }
     val fg = if (darkMode) DexDarkText else DexLightText
-    val subtle = fg.copy(alpha = 0.65f)
-    val border = if (darkMode) DexDarkBorder else DexLightBorder
+    val subtle = fg.copy(alpha = 0.70f)
+    val border = if (darkMode) Color.White.copy(alpha = 0.16f) else DexLightBorder
 
     val filteredApps = remember(apps, selectedTab, searchQuery) {
         val base = if (selectedTab == 1) {
@@ -150,15 +153,20 @@ fun DexAppDrawer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    val pillColor = when {
+                        freeformEnabled && freeformReady -> DexBlue
+                        freeformEnabled -> Color(0xFFFFA53B)
+                        else -> subtle
+                    }
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (freeformEnabled) DexBlue.copy(alpha = 0.22f) else fg.copy(alpha = 0.08f),
+                                if (freeformEnabled) pillColor.copy(alpha = 0.20f) else fg.copy(alpha = 0.08f),
                             )
                             .border(
                                 0.6.dp,
-                                if (freeformEnabled) DexBlue.copy(alpha = 0.55f) else fg.copy(alpha = 0.14f),
+                                if (freeformEnabled) pillColor.copy(alpha = 0.55f) else fg.copy(alpha = 0.14f),
                                 CircleShape,
                             )
                             .clickable(onClick = onToggleFreeform)
@@ -170,18 +178,20 @@ fun DexAppDrawer(
                         Icon(
                             imageVector = Icons.Rounded.PictureInPictureAlt,
                             contentDescription = "Mode Freeform",
-                            tint = if (freeformEnabled) DexBlue else subtle,
+                            tint = pillColor,
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
                             text = when {
-                                isCompactWidth && freeformEnabled -> "Freeform"
+                                isCompactWidth && freeformEnabled && freeformReady -> "Freeform"
+                                isCompactWidth && freeformEnabled -> "Setup"
                                 isCompactWidth -> "Penuh"
-                                freeformEnabled -> "Freeform ON"
+                                freeformEnabled && freeformReady -> "Freeform Aktif"
+                                freeformEnabled -> "Freeform • Setup"
                                 else -> "Layar Penuh"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (freeformEnabled) DexBlue else subtle,
+                                color = pillColor,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = if (isCompactWidth) 9.sp else 9.5.sp,
                             ),

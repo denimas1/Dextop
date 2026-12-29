@@ -16,6 +16,44 @@ class DexPreferences(context: Context) {
         prefs.edit().putString(KEY_WALLPAPER, preset.id).apply()
     }
 
+    fun loadWallpaperSourceType(): WallpaperSourceType {
+        val id = prefs.getString(KEY_WALLPAPER_SOURCE, WallpaperSourceType.PRESET.id)
+        return WallpaperSourceType.entries.firstOrNull { it.id == id } ?: WallpaperSourceType.PRESET
+    }
+
+    fun saveWallpaperSourceType(type: WallpaperSourceType) {
+        prefs.edit().putString(KEY_WALLPAPER_SOURCE, type.id).apply()
+    }
+
+    fun loadCustomWallpaperPath(): String? = prefs.getString(KEY_CUSTOM_WALLPAPER_PATH, null)
+
+    fun saveCustomWallpaperPath(path: String?) {
+        prefs.edit().apply {
+            if (path.isNullOrBlank()) remove(KEY_CUSTOM_WALLPAPER_PATH) else putString(KEY_CUSTOM_WALLPAPER_PATH, path)
+        }.apply()
+    }
+
+    fun loadCustomWallpaperColorArgb(): Int? =
+        if (prefs.contains(KEY_CUSTOM_WALLPAPER_COLOR)) prefs.getInt(KEY_CUSTOM_WALLPAPER_COLOR, 0) else null
+
+    fun saveCustomWallpaperColorArgb(argb: Int?) {
+        prefs.edit().apply {
+            if (argb == null) remove(KEY_CUSTOM_WALLPAPER_COLOR) else putInt(KEY_CUSTOM_WALLPAPER_COLOR, argb)
+        }.apply()
+    }
+
+    fun loadKeepAliveInBackground(): Boolean = prefs.getBoolean(KEY_KEEP_ALIVE, true)
+
+    fun saveKeepAliveInBackground(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_ALIVE, enabled).apply()
+    }
+
+    fun loadPersistentTaskbarEnabled(): Boolean = prefs.getBoolean(KEY_PERSISTENT_TASKBAR, true)
+
+    fun savePersistentTaskbarEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PERSISTENT_TASKBAR, enabled).apply()
+    }
+
     fun loadDarkMode(): Boolean = prefs.getBoolean(KEY_DARK_MODE, true)
 
     fun saveDarkMode(enabled: Boolean) {
@@ -72,6 +110,12 @@ class DexPreferences(context: Context) {
 
     fun saveFreeformPreset(preset: FreeformWindowPreset) {
         prefs.edit().putString(KEY_FREEFORM_PRESET, preset.id).apply()
+    }
+
+    fun loadBrowserDesktopMode(): Boolean = prefs.getBoolean(KEY_BROWSER_DESKTOP_MODE, true)
+
+    fun saveBrowserDesktopMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BROWSER_DESKTOP_MODE, enabled).apply()
     }
 
     fun loadPinnedDesktopKeys(): List<String> {
@@ -180,6 +224,11 @@ class DexPreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "litedex_prefs"
         private const val KEY_WALLPAPER = "wallpaper"
+        private const val KEY_WALLPAPER_SOURCE = "wallpaper_source_type"
+        private const val KEY_CUSTOM_WALLPAPER_PATH = "custom_wallpaper_path"
+        private const val KEY_CUSTOM_WALLPAPER_COLOR = "custom_wallpaper_color"
+        private const val KEY_KEEP_ALIVE = "keep_alive_background"
+        private const val KEY_PERSISTENT_TASKBAR = "persistent_taskbar_enabled"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_RAM_SAVER = "ram_saver"
         private const val KEY_ORIENTATION = "orientation_mode_v3"
@@ -188,6 +237,7 @@ class DexPreferences(context: Context) {
         private const val KEY_SHOW_LABELS = "show_labels"
         private const val KEY_FREEFORM_ENABLED = "freeform_enabled"
         private const val KEY_FREEFORM_PRESET = "freeform_preset"
+        private const val KEY_BROWSER_DESKTOP_MODE = "browser_desktop_mode"
         private const val KEY_PINNED_DESKTOP = "pinned_desktop"
         private const val KEY_PINNED_DOCK = "pinned_dock"
         private const val KEY_NOTES = "dex_notes"

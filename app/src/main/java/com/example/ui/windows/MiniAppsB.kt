@@ -36,21 +36,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,6 +91,7 @@ import com.example.data.FreeformWindowPreset
 import com.example.data.OrientationMode
 import com.example.data.SystemStatus
 import com.example.data.WallpaperPreset
+import com.example.data.WallpaperSourceType
 import com.example.ui.theme.DexBlue
 import com.example.ui.theme.DexEmerald
 import com.example.ui.theme.DexTeal
@@ -94,33 +100,101 @@ import java.util.Locale
 
 // ---- 4. SAMSUNG INTERNET DeX STYLE (Reference 1 top-right browser!) ----
 
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserWindowContent(
     currentUrl: String,
+    desktopMode: Boolean,
+    onToggleDesktopMode: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
     val context = LocalContext.current
     var addressInput by remember(currentUrl) { mutableStateOf(currentUrl) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var rendererCrashed by remember { mutableStateOf(false) }
+    var useSoftwareLayer by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableStateOf(0) }
+    var lastAppliedDesktopMode by remember { mutableStateOf(desktopMode) }
     val fg = MaterialTheme.colorScheme.onSurface
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
     val bookmarks = listOf(
+        "YouTube" to (if (desktopMode) "https://www.youtube.com" else "https://m.youtube.com"),
         "Google" to "https://www.google.com",
+        "Instagram" to "https://www.instagram.com",
+        "WhatsApp" to "https://web.whatsapp.com",
+        "Facebook" to (if (desktopMode) "https://www.facebook.com" else "https://m.facebook.com"),
+        "Maps" to "https://maps.google.com",
         "Wikipedia" to "https://id.wikipedia.org",
         "Berita" to "https://news.google.com",
-        "YouTube" to "https://m.youtube.com",
+        "Spotify" to "https://open.spotify.com",
     )
 
-    LaunchedEffect(currentUrl) {
-        webViewRef?.let { wv ->
-            if (wv.url != currentUrl) wv.loadUrl(currentUrl)
+    fun destroySafely(wv: WebView?) {
+        if (wv == null) return
+        try {
+            wv.stopLoading()
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            wv.removeAllViews()
+            wv.destroy()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun applyDesktopMode(wv: WebView, enabled: Boolean) {
+        wv.settings.apply {
+            userAgentString = if (enabled) {
+                DESKTOP_USER_AGENT
+            } else {
+                android.webkit.WebSettings.getDefaultUserAgent(context)
+            }
+            useWideViewPort = enabled
+            loadWithOverviewMode = enabled
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+        }
+    }
+
+    // Properly release the Chromium renderer when the floating window closes/rebuilds
+    androidx.compose.runtime.DisposableEffect(webViewRef) {
+        val current = webViewRef
+        onDispose {
+            destroySafely(current)
+            if (webViewRef === current) {
+                webViewRef = null
+            }
+        }
+    }
+
+    LaunchedEffect(currentUrl, reloadNonce) {
+        if (!rendererCrashed) {
+            webViewRef?.let { wv ->
+                if (wv.url != currentUrl && wv.originalUrl != currentUrl) {
+                    wv.loadUrl(currentUrl)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(desktopMode) {
+        if (desktopMode != lastAppliedDesktopMode) {
+            lastAppliedDesktopMode = desktopMode
+            if (!rendererCrashed) {
+                webViewRef?.let { wv ->
+                    applyDesktopMode(wv, desktopMode)
+                    wv.loadUrl(currentUrl)
+                }
+            }
         }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Sleek desktop browser toolbar (Back / Forward / Refresh / Rounded URL Pill / External)
+        // Sleek desktop browser toolbar (Back / Forward / Refresh / Rounded URL Pill / PC Mode / External)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,13 +204,18 @@ fun BrowserWindowContent(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             BrowserIconBtn(Icons.AutoMirrored.Rounded.ArrowBack, "Mundur", fg) {
-                if (webViewRef?.canGoBack() == true) webViewRef?.goBack()
+                if (!rendererCrashed && webViewRef?.canGoBack() == true) webViewRef?.goBack()
             }
             BrowserIconBtn(Icons.AutoMirrored.Rounded.ArrowForward, "Maju", fg) {
-                if (webViewRef?.canGoForward() == true) webViewRef?.goForward()
+                if (!rendererCrashed && webViewRef?.canGoForward() == true) webViewRef?.goForward()
             }
             BrowserIconBtn(Icons.Rounded.Refresh, "Muat Ulang", fg, "browser_refresh_btn") {
-                webViewRef?.reload()
+                if (rendererCrashed) {
+                    rendererCrashed = false
+                    reloadNonce++
+                } else {
+                    webViewRef?.reload()
+                }
             }
             Row(
                 modifier = Modifier
@@ -162,10 +241,47 @@ fun BrowserWindowContent(
                     textStyle = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = 10.5.sp),
                     cursorBrush = SolidColor(DexBlue),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onNavigate(addressInput) }),
+                    keyboardActions = KeyboardActions(onGo = {
+                        if (rendererCrashed) {
+                            rendererCrashed = false
+                            reloadNonce++
+                        }
+                        onNavigate(addressInput)
+                    }),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("browser_url_input"),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .height(26.dp)
+                    .clip(CircleShape)
+                    .background(if (desktopMode) DexBlue.copy(alpha = 0.16f) else fg.copy(alpha = 0.07f))
+                    .border(
+                        0.6.dp,
+                        if (desktopMode) DexBlue.copy(alpha = 0.45f) else fg.copy(alpha = 0.12f),
+                        CircleShape,
+                    )
+                    .clickable(onClick = onToggleDesktopMode)
+                    .padding(horizontal = 8.dp)
+                    .testTag("browser_pc_mode_btn"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DesktopWindows,
+                    contentDescription = "Mode Desktop PC",
+                    tint = if (desktopMode) DexBlue else subtle,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = if (desktopMode) "PC" else "HP",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (desktopMode) DexBlue else subtle,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 9.sp,
+                    ),
                 )
             }
             BrowserIconBtn(Icons.AutoMirrored.Rounded.OpenInNew, "Buka Eksternal", fg, "browser_external_btn") {
@@ -173,7 +289,7 @@ fun BrowserWindowContent(
             }
         }
 
-        // Bookmark bar
+        // Bookmark bar (DeX Web Apps)
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -193,7 +309,13 @@ fun BrowserWindowContent(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (active) DexBlue.copy(alpha = 0.14f) else fg.copy(alpha = 0.055f))
-                        .clickable { onNavigate(url) }
+                        .clickable {
+                            if (rendererCrashed) {
+                                rendererCrashed = false
+                                reloadNonce++
+                            }
+                            onNavigate(url)
+                        }
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                 )
             }
@@ -201,26 +323,118 @@ fun BrowserWindowContent(
 
         HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.1f))
 
-        AndroidView(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            if (!url.isNullOrBlank()) {
-                                addressInput = url
+        if (rendererCrashed) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = DexBlue,
+                    modifier = Modifier.size(32.dp),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Renderer browser berhenti sementara",
+                    style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "LiteDeX otomatis melindungi aplikasi agar tidak tertutup. Muat ulang dalam mode ringan atau buka di browser eksternal.",
+                    style = MaterialTheme.typography.labelSmall.copy(color = subtle),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(DexBlue)
+                            .clickable {
+                                useSoftwareLayer = true
+                                rendererCrashed = false
+                                reloadNonce++
                             }
-                        }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "Muat Ulang (Ringan)",
+                            style = MaterialTheme.typography.labelSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                        )
                     }
-                    loadUrl(currentUrl)
-                    webViewRef = this
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(fg.copy(alpha = 0.09f))
+                            .clickable { DeviceIntegration.openExternalUrl(context, currentUrl) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "Browser HP",
+                            style = MaterialTheme.typography.labelSmall.copy(color = fg, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
                 }
-            },
-        )
+            }
+        } else {
+            androidx.compose.runtime.key(reloadNonce, useSoftwareLayer) {
+                AndroidView(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            if (useSoftwareLayer) {
+                                setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+                            }
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+                            }
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            applyDesktopMode(this, desktopMode)
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                ): Boolean {
+                                    val uri = request?.url ?: return false
+                                    return if (uri.scheme == "http" || uri.scheme == "https") {
+                                        false // keep inside the floating DeX window
+                                    } else {
+                                        true
+                                    }
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (!url.isNullOrBlank()) {
+                                        addressInput = url
+                                    }
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?,
+                                ): Boolean {
+                                    // Prevent Android from killing the entire LiteDeX process when Chromium crashes
+                                    destroySafely(view)
+                                    webViewRef = null
+                                    useSoftwareLayer = true
+                                    rendererCrashed = true
+                                    return true
+                                }
+                            }
+                            loadUrl(currentUrl)
+                            webViewRef = this
+                        }
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -534,6 +748,9 @@ private fun TelemetryMiniRow(
 fun SettingsWindowContent(
     uiState: DexUiState,
     onSetWallpaper: (WallpaperPreset) -> Unit,
+    onPickImageWallpaper: () -> Unit,
+    onPickVideoWallpaper: () -> Unit,
+    onResetCustomWallpaper: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleRamSaver: (Boolean) -> Unit,
     onSetOrientation: (OrientationMode) -> Unit,
@@ -542,6 +759,9 @@ fun SettingsWindowContent(
     onToggleShowLabels: (Boolean) -> Unit,
     onToggleFreeform: (Boolean) -> Unit,
     onSetFreeformPreset: (FreeformWindowPreset) -> Unit,
+    onToggleKeepAlive: (Boolean) -> Unit,
+    onTogglePersistentTaskbar: (Boolean) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onOpenDeveloperOptions: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
 ) {
@@ -570,11 +790,130 @@ fun SettingsWindowContent(
             when (activeCategory) {
                 0 -> {
                     item {
-                        SettingsSectionTitle("Wallpaper Desktop Samsung DeX")
-                        Spacer(modifier = Modifier.height(8.dp))
+                        SettingsSectionTitle("Wallpaper Desktop & Sinkronisasi Taskbar")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val syncedTint = Color(
+                            DeviceIntegration.getTaskbarTintArgb(
+                                preset = uiState.wallpaper,
+                                customColorArgb = uiState.customWallpaperColorArgb,
+                                darkMode = uiState.darkMode,
+                                alpha = 255,
+                            ),
+                        )
+                        val sourceLabel = when (uiState.wallpaperSourceType) {
+                            WallpaperSourceType.IMAGE -> "Gambar Kustom Aktif"
+                            WallpaperSourceType.VIDEO -> "Video Wallpaper Aktif (berulang, tanpa suara)"
+                            WallpaperSourceType.PRESET -> "Tema Bawaan: ${uiState.wallpaper.label}"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(fg.copy(alpha = 0.05f))
+                                .border(0.6.dp, fg.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(syncedTint)
+                                    .border(1.dp, fg.copy(alpha = 0.3f), CircleShape),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = sourceLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = fg,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.5.sp,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Warna taskbar, panel cepat & laci otomatis mengikuti wallpaper",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.5.sp),
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DexBlue.copy(alpha = 0.15f))
+                                    .border(0.6.dp, DexBlue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onPickImageWallpaper)
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                    .testTag("settings_pick_image_wallpaper"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Image, contentDescription = "Pilih gambar wallpaper", tint = DexBlue, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Pilih Gambar",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = DexBlue,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DexTeal.copy(alpha = 0.15f))
+                                    .border(0.6.dp, DexTeal.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onPickVideoWallpaper)
+                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                    .testTag("settings_pick_video_wallpaper"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.VideoLibrary, contentDescription = "Pilih video wallpaper", tint = DexTeal, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Video Wallpaper",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = DexTeal,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (uiState.wallpaperSourceType != WallpaperSourceType.PRESET) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(fg.copy(alpha = 0.08f))
+                                        .clickable(onClick = onResetCustomWallpaper)
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                        .testTag("settings_reset_wallpaper"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset wallpaper ke bawaan", tint = fg, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        SettingsSectionTitle("Preset Tema Bawaan")
+                        Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(WallpaperPreset.entries) { preset ->
-                                val selected = uiState.wallpaper == preset
+                                val selected = uiState.wallpaperSourceType == WallpaperSourceType.PRESET && uiState.wallpaper == preset
                                 val swatch = when (preset) {
                                     WallpaperPreset.WARM_SILK -> listOf(Color(0xFF747880), Color(0xFFD6BCA3))
                                     WallpaperPreset.OBSIDIAN -> listOf(Color(0xFF1F2430), Color(0xFF4D6B94))
@@ -631,7 +970,7 @@ fun SettingsWindowContent(
                     }
                     item {
                         OneUiSettingsGroup {
-                            OneUiSwitchRow("Mode Gelap Taskbar", "Taskbar & panel cepat bernuansa gelap", uiState.darkMode, "settings_dark_mode", onToggleDarkMode)
+                            OneUiSwitchRow("Mode Gelap Taskbar", "Sesuaikan tingkat gelap warna taskbar yang mengikuti wallpaper", uiState.darkMode, "settings_dark_mode", onToggleDarkMode)
                         }
                     }
                 }
@@ -767,7 +1106,7 @@ fun SettingsWindowContent(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(DexBlue.copy(alpha = 0.16f))
                                     .clickable(onClick = onOpenDeveloperOptions)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                                     .testTag("settings_open_dev_options"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -776,6 +1115,68 @@ fun SettingsWindowContent(
                                     text = "Buka Opsi Pengembang",
                                     style = MaterialTheme.typography.labelMedium.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                                 )
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    item {
+                        SettingsSectionTitle("Taskbar di Atas Semua Aplikasi (Aksesibilitas)")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val a11yReady = uiState.accessibilityServiceEnabled
+                        val a11yColor = if (a11yReady) DexEmerald else Color(0xFFFFA53B)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(a11yColor.copy(alpha = 0.14f))
+                                .border(0.7.dp, a11yColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = a11yColor, modifier = Modifier.size(20.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (a11yReady) "Aksesibilitas Taskbar Aktif" else "Belum Diaktifkan di Aksesibilitas",
+                                    style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                )
+                                Text(
+                                    text = "Menjaga taskbar & tombol Desktop/Split-Screen tetap tampil di layar saat membuka aplikasi lain",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 8.5.sp, lineHeight = 12.sp),
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        OneUiSettingsGroup {
+                            OneUiSwitchRow(
+                                title = "Taskbar di Semua Aplikasi",
+                                subtitle = "Tampilkan bilah navigasi & tombol Mode Desktop/Split di atas aplikasi lain",
+                                checked = uiState.persistentTaskbarEnabled,
+                                testTag = "settings_persistent_taskbar_toggle",
+                                onCheckedChange = onTogglePersistentTaskbar,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_open_accessibility_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.AccessibilityNew, contentDescription = null, tint = DexBlue, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Buka Pengaturan Aksesibilitas",
+                                        style = MaterialTheme.typography.titleSmall.copy(color = DexBlue, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "Aktifkan layanan \"LiteDeX Taskbar\" sekali saja",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
+                                    )
+                                }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = DexBlue, modifier = Modifier.size(16.dp))
                             }
                         }
@@ -868,6 +1269,51 @@ fun SettingsWindowContent(
                                     Text(
                                         text = "Ketuk untuk membuka pengaturan Aplikasi Beranda",
                                         style = MaterialTheme.typography.labelSmall.copy(color = subtle),
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = subtle, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    item {
+                        SettingsSectionTitle("Latar Belakang & Taskbar Tetap")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OneUiSettingsGroup {
+                            OneUiSwitchRow(
+                                title = "Tetap Berjalan di Latar Belakang",
+                                subtitle = "Saat ditutup, LiteDeX tetap aktif agar cepat dibuka kembali",
+                                checked = uiState.keepAliveInBackground,
+                                testTag = "settings_keep_alive_toggle",
+                                onCheckedChange = onToggleKeepAlive,
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = fg.copy(alpha = 0.08f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenAccessibilitySettings)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("settings_launcher_accessibility_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Layers,
+                                    contentDescription = null,
+                                    tint = if (uiState.accessibilityServiceEnabled) DexEmerald else Color(0xFFFFA53B),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (uiState.accessibilityServiceEnabled) {
+                                            "Taskbar Aksesibilitas Aktif"
+                                        } else {
+                                            "Aktifkan Taskbar Aksesibilitas"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall.copy(color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    )
+                                    Text(
+                                        text = "Tampilkan taskbar LiteDeX saat memakai aplikasi lain",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = subtle, fontSize = 9.sp),
                                     )
                                 }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = subtle, modifier = Modifier.size(18.dp))

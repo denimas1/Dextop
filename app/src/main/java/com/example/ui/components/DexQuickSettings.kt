@@ -78,18 +78,19 @@ fun DexQuickSettingsPanel(
     onLockClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onExitClick: () -> Unit,
+    panelBgColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
-    val panelBg = when {
-        darkMode && ramSaverMode -> Color(0xF5202633)
-        darkMode -> DexDarkPanel
+    val panelBg = panelBgColor ?: when {
+        darkMode && ramSaverMode -> Color(0xF542444C)
+        darkMode -> Color(0xE055565F)
         ramSaverMode -> Color(0xF5EAEFF6)
         else -> DexLightPanel
     }
-    val cardBg = if (darkMode) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+    val cardBg = if (darkMode) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.05f)
     val fg = if (darkMode) DexDarkText else DexLightText
-    val subtle = fg.copy(alpha = 0.72f)
-    val border = if (darkMode) DexDarkBorder else DexLightBorder
+    val subtle = fg.copy(alpha = 0.76f)
+    val border = if (darkMode) Color.White.copy(alpha = 0.16f) else DexLightBorder
     val shape = RoundedCornerShape(20.dp)
 
     Column(

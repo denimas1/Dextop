@@ -3,6 +3,9 @@ package com.example.ui
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -56,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.BuiltInAppId
+import com.example.data.DesktopWebAppCatalog
+import com.example.data.DeviceIntegration
 import com.example.data.DrawerStyle
 import com.example.data.FreeformWindowPreset
 import com.example.data.InstalledApp
@@ -87,6 +92,21 @@ fun DexLauncherScreen(
     val context = LocalContext.current
     var contextMenuApp by remember { mutableStateOf<InstalledApp?>(null) }
 
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.applyCustomImageWallpaper(uri)
+        }
+    }
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.applyCustomVideoWallpaper(uri)
+        }
+    }
+
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -97,7 +117,11 @@ fun DexLauncherScreen(
     BackHandler(enabled = true) {
         val handled = viewModel.onBackPressed()
         if (!handled) {
-            (context as? Activity)?.moveTaskToBack(true)
+            if (uiState.keepAliveInBackground) {
+                (context as? Activity)?.moveTaskToBack(true)
+            } else {
+                (context as? Activity)?.finish()
+            }
         }
     }
 
@@ -117,14 +141,47 @@ fun DexLauncherScreen(
         uiState.windows.any { !it.isMinimized }
     }
 
-    // Use authentic crisp white DeX window bodies against the dark translucent taskbar (Reference 1!)
+    val taskbarBgColor = remember(
+        uiState.wallpaper,
+        uiState.customWallpaperColorArgb,
+        uiState.darkMode,
+        uiState.ramSaverMode,
+    ) {
+        Color(
+            DeviceIntegration.getTaskbarTintArgb(
+                preset = uiState.wallpaper,
+                customColorArgb = uiState.customWallpaperColorArgb,
+                darkMode = uiState.darkMode,
+                alpha = if (uiState.ramSaverMode) 246 else 214,
+            ),
+        )
+    }
+    val panelBgColor = remember(
+        uiState.wallpaper,
+        uiState.customWallpaperColorArgb,
+        uiState.darkMode,
+        uiState.ramSaverMode,
+    ) {
+        Color(
+            DeviceIntegration.getTaskbarTintArgb(
+                preset = uiState.wallpaper,
+                customColorArgb = uiState.customWallpaperColorArgb,
+                darkMode = uiState.darkMode,
+                alpha = if (uiState.ramSaverMode) 246 else 224,
+            ),
+        )
+    }
+
+    // Use authentic crisp white DeX window bodies against the wallpaper-tinted translucent taskbar
     val windowUsesDarkTheme = uiState.darkMode && !uiState.lightWindows
 
     LiteDeXTheme(darkTheme = uiState.darkMode) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Full-bleed silky curved DeX monitor wallpaper
+            // Full-bleed silky curved DeX monitor, custom image, or muted looping video wallpaper
             DexWallpaper(
                 preset = uiState.wallpaper,
+                sourceType = uiState.wallpaperSourceType,
+                customWallpaperPath = uiState.customWallpaperPath,
                 ramSaverMode = uiState.ramSaverMode,
             )
 
@@ -237,6 +294,8 @@ fun DexLauncherScreen(
                                         BuiltInAppId.CALCULATOR -> CalculatorWindowContent()
                                         BuiltInAppId.BROWSER -> BrowserWindowContent(
                                             currentUrl = uiState.browserUrl,
+                                            desktopMode = uiState.browserDesktopMode,
+                                            onToggleDesktopMode = { viewModel.toggleBrowserDesktopMode() },
                                             onNavigate = viewModel::setBrowserUrl,
                                         )
                                         BuiltInAppId.MONITOR -> MonitorWindowContent(
@@ -248,6 +307,17 @@ fun DexLauncherScreen(
                                         BuiltInAppId.SETTINGS -> SettingsWindowContent(
                                             uiState = uiState,
                                             onSetWallpaper = viewModel::setWallpaper,
+                                            onPickImageWallpaper = {
+                                                imagePickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                            onPickVideoWallpaper = {
+                                                videoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                                )
+                                            },
+                                            onResetCustomWallpaper = viewModel::resetCustomWallpaper,
                                             onToggleDarkMode = { viewModel.toggleDarkMode(it) },
                                             onToggleRamSaver = { viewModel.toggleRamSaverMode(it) },
                                             onSetOrientation = viewModel::setOrientationMode,
@@ -256,6 +326,9 @@ fun DexLauncherScreen(
                                             onToggleShowLabels = { viewModel.toggleShowDesktopLabels(it) },
                                             onToggleFreeform = { viewModel.toggleFreeformEnabled(it) },
                                             onSetFreeformPreset = viewModel::setFreeformPreset,
+                                            onToggleKeepAlive = { viewModel.toggleKeepAliveInBackground(it) },
+                                            onTogglePersistentTaskbar = { viewModel.togglePersistentTaskbar(it) },
+                                            onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
                                             onOpenDeveloperOptions = viewModel::openDeveloperOptions,
                                             onSetDefaultLauncher = viewModel::openDefaultLauncherSettings,
                                         )
@@ -280,7 +353,9 @@ fun DexLauncherScreen(
                             darkMode = uiState.darkMode,
                             ramSaverMode = uiState.ramSaverMode,
                             freeformEnabled = uiState.freeformEnabled,
+                            freeformReady = uiState.freeformSupport.isReady,
                             isCompactWidth = isCompactWidth,
+                            panelBgColor = panelBgColor,
                             onTabChange = viewModel::setDrawerTab,
                             onSearchChange = viewModel::setDrawerSearchQuery,
                             onToggleStyle = {
@@ -317,6 +392,7 @@ fun DexLauncherScreen(
                             freeformEnabled = uiState.freeformEnabled,
                             orientationMode = uiState.orientationMode,
                             systemStatus = uiState.systemStatus,
+                            panelBgColor = panelBgColor,
                             onWifiClick = { viewModel.openWifiSettings() },
                             onBluetoothClick = { viewModel.openBluetoothSettings() },
                             onToggleMute = { viewModel.toggleMute() },
@@ -357,6 +433,7 @@ fun DexLauncherScreen(
                         isCompactWidth = isCompactWidth,
                         darkMode = uiState.darkMode,
                         ramSaverMode = uiState.ramSaverMode,
+                        taskbarBgColor = taskbarBgColor,
                         systemStatus = uiState.systemStatus,
                         windows = uiState.windows,
                         pinnedDockApps = dockApps,
@@ -461,6 +538,19 @@ fun DexLauncherScreen(
                                 .background(menuBorder),
                         )
                         if (!app.isBuiltIn) {
+                            val webEntry = DesktopWebAppCatalog.findForApp(app)
+                            if (webEntry != null) {
+                                ContextMenuRow(
+                                    icon = Icons.Rounded.DesktopWindows,
+                                    label = "Buka di Jendela DeX (Mode PC)",
+                                    fg = DexBlue,
+                                    onClick = {
+                                        val url = if (uiState.browserDesktopMode) webEntry.desktopUrl else webEntry.mobileUrl
+                                        viewModel.openUrlInDexBrowser(url, "${webEntry.label} — DeX PC")
+                                        contextMenuApp = null
+                                    },
+                                )
+                            }
                             ContextMenuRow(
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                 label = "Buka Mengambang (Freeform)",
@@ -543,6 +633,153 @@ fun DexLauncherScreen(
                                 contextMenuApp = null
                             },
                         )
+                    }
+                }
+            }
+
+            // Guided Samsung DeX Popup when OS Freeform is not enabled yet
+            uiState.pendingLaunchApp?.let { pendingApp ->
+                val webEntry = DesktopWebAppCatalog.findForApp(pendingApp)
+                val menuBg = if (uiState.darkMode) Color(0xF0242934) else Color(0xF5F4F7FC)
+                val menuFg = if (uiState.darkMode) Color(0xFFF3F6FC) else Color(0xFF151922)
+                val subtle = menuFg.copy(alpha = 0.72f)
+                val menuBorder = if (uiState.darkMode) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
+                val menuShape = RoundedCornerShape(18.dp)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { viewModel.dismissPendingLaunch() },
+                        )
+                        .zIndex(1350f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .width(304.dp)
+                            .clip(menuShape)
+                            .background(menuBg)
+                            .border(0.8.dp, menuBorder, menuShape)
+                            .clickable(enabled = false, onClick = {})
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            DexAppBadge(pendingApp, size = 34.dp, ramSaverMode = uiState.ramSaverMode)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pendingApp.label,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = menuFg,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "Mode Freeform belum aktif di sistem HP",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = Color(0xFFFFA53B),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 9.5.sp,
+                                    ),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (webEntry != null) {
+                                "Android tidak mengizinkan launcher mengubah UI dalam aplikasi ${pendingApp.label}. Pilih buka di Jendela DeX (Mode PC) agar tetap mengambang dengan taskbar, atau aktifkan Freeform di Opsi Pengembang."
+                            } else {
+                                "Android/ColorOS memblokir jendela mengambang sampai fitur Freeform diaktifkan di Opsi Pengembang. Launcher tidak dapat mengubah UI dalam aplikasi pihak ketiga."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = subtle,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                            ),
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (webEntry != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(DexBlue)
+                                        .clickable {
+                                            val url = if (uiState.browserDesktopMode) webEntry.desktopUrl else webEntry.mobileUrl
+                                            viewModel.openUrlInDexBrowser(url, "${webEntry.label} — DeX PC")
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DesktopWindows, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Buka di Jendela DeX (Mode PC)",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(menuFg.copy(alpha = 0.09f))
+                                    .clickable { viewModel.confirmLaunchExternalFullscreen(pendingApp) }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = menuFg, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Buka Aplikasi Asli (Layar Penuh)",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = menuFg,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.5.sp,
+                                    ),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFFFA53B).copy(alpha = 0.16f))
+                                    .clickable {
+                                        viewModel.dismissPendingLaunch()
+                                        viewModel.openDeveloperOptions()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Apps, contentDescription = null, tint = Color(0xFFFFA53B), modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Aktifkan Freeform (Opsi Pengembang)",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = Color(0xFFFFA53B),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.5.sp,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
             }
